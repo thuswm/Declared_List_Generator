@@ -2,6 +2,15 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.7.0] – 2026-11-29
+Open, update and review an existing declared list document. Started before the 0.6.0 Windows check; not yet tried on Windows or in real Word.
+- **Exports carry DLG information:** hidden custom document properties (Word: File → Info → Properties → Advanced → Custom, `DLG.…`: version, session, configuration, database, ID column, layout, Word columns, export time) and the table title "Declared list (DLG)" in its Alt Text. Nothing visible changes; the template's own custom properties are kept.
+- **Open document…** (Session panel) reads a document back in: its items become the selection, input column values the typed values (`TBD` cells count as empty), the recorded configuration and session name fill the fields. Documents from before 0.7.0 open too (table found by the ID column). The panel shows *Editing: <file>* with *Close document*.
+- **Update in place:** with a document open, the export button reads *Update <file>*: the new table replaces the old one where it was, everything else in the document stays, and the previous version is copied to `<output folder>/backups/` first. *Save as new file* writes the updated document to the output folder instead. The configuration name in the body text is not changed (a reminder appears if it was).
+- **Review…** compares a document's table with the database: rows OK / different / not in the database / listed twice, differing cells as *document → database*. Typed and blank columns are not compared.
+- *Open document* / *Open folder* also work for an updated document outside the output folder (only documents this session opened or wrote).
+- Fix: a Windows line ending in a database value gave two line breaks (an empty line) in the Word cell. Session files unchanged (`schema_version` 2).
+
 ## [0.6.0] – 2026-11-29
 Changes from the user's test of the 0.5.0 pre-release. Not yet tried on Windows or in real Word.
 - **Header alignment follows Excel:** each Word header cell gets the horizontal and vertical alignment of its layout cell (top-left cell for merges; *General* = left, Excel's default vertical = bottom). Rotated text is placed where Excel shows it. Replaces "merged = centred, others = left". A merge without *Merge & Center* is now left-aligned, as in Excel. The example layout centres its headers.
