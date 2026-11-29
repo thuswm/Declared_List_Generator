@@ -156,6 +156,40 @@ browsing only work from the computer running the tool.
      it) or any **Other folder**. Search by name, configuration or file, sort
      by clicking a column header, and **Load** or **Delete** the selected session.
      Dates are shown as `YYYY-MM-DD HH:MM` (local time), whatever the browser language.
+   - **Open document…** reads an exported declared list document back in:
+     its items become the selection, the values of input (✎) columns become
+     typed values (cells holding the *Empty input cells* text such as `TBD`
+     count as empty), and the configuration and session name recorded at
+     export fill the fields. Items no longer in the database are listed and
+     skipped. The Session panel then shows **Editing: <file>** (hover for the
+     path and export date); **Close document** stops working on it (the
+     selection stays). Saving asks before replacing a session with the
+     recorded name. Documents from before 0.7.0 open too (found by the ID
+     column), but have no recorded configuration name. Since 0.7.0 every
+     export records this in hidden document properties (Word: File → Info →
+     Properties → Advanced → Custom, `DLG.…`) and gives the table the Alt
+     Text title "Declared list (DLG)"; nothing visible changes.
+   - While a document is open, the export button reads **Update <file>**: it
+     writes the new table into that document where the old one was, in the
+     page width of that section, and leaves everything else (text, other
+     tables, sections, headers and footers) as it is. A copy of the previous
+     version is saved first in `<output folder>/backups/` (e.g.
+     `Rig 7 2026-11-29 143005.docx`; the status shows its path). The
+     configuration name in the document text is **not** changed (it was
+     filled in at the first export); if you changed it, the status reminds
+     you to edit it in Word. **Save as new file** (or Enter in the file-name
+     field) writes the updated document to the output folder under the file
+     name instead and leaves the opened document alone. Close the document in
+     Word before updating it.
+   - **Review…** compares a document's table with the item database (the
+     open document, else one you choose; nothing is changed). The dialog
+     counts the rows that are OK, different, not in the database or listed
+     twice, and lists them (tick off *Only rows with differences* to see all).
+     A differing cell shows the document value struck through and the
+     database value after it. Only database columns are compared: typed (`*`)
+     and blank columns are skipped (named below the table). Values count as
+     equal when they differ only in leading/trailing spaces or line endings.
+     To fix a document: open it and **Update** it.
 3. Check the **File name** (suggested from the configuration name, else the
    session name; `.docx` is added) and click **Export Word document**. The
    file is written to the output folder (created if needed) and the full path

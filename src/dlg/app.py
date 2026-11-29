@@ -22,13 +22,16 @@ from dlg.config import (
 )
 from dlg.docgen import (
     DocgenError, OutputLockedError, check_template, column_weights, fill_empty_inputs, generate_declared_list,
-    table_page,
+    table_page, update_declared_list,
 )
+from dlg.docmeta import DocumentInfo
+from dlg.docread import DocReadError, read_document
 from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.opener import OpenError, Opener, open_path
+from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
 from dlg.sessions import WINDOWS_RESERVED_NAMES, SessionError, SessionNotFoundError, SessionStore
 from dlg.sources.excel import ExcelItemSource, ItemSourceError
 
@@ -308,17 +311,113 @@ class LibraryResponse(BaseModel):
     skipped: list[SkippedFile]
 
 
+class DocumentOpenRequest(BaseModel):
+    """Body of ``POST /api/document/open``.
+
+    Attributes:
+        path: Full path of a declared list document (.docx) on this computer.
+    """
+
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class DocumentOpenResponse(BaseModel):
+    """A declared list document read back into a selection (``POST /api/document/open``).
+
+    Attributes:
+        path: The document's full path.
+        file_name: Its file name.
+        selected_ids: IDs in the document's table that the database has, in document order.
+        unknown_ids: IDs in the table that the database no longer has.
+        user_values: Values of input (``*``) columns per item ID; cells holding
+            the *empty input* text (e.g. ``TBD``) count as empty and are left out.
+        configuration_name: Configuration name recorded at export ('' if unknown).
+        session_name: Session name recorded at export ('' if unknown).
+        exported: Export time recorded in the document, ``YYYY-MM-DD HH:MM`` local ('' if unknown).
+        version: DLG version that exported it ('' if unknown, e.g. before 0.7.0).
+        warnings: Problems met while reading the table.
+    """
+
+    path: str
+    file_name: str
+    selected_ids: list[str]
+    unknown_ids: list[str]
+    user_values: dict[str, dict[str, str]]
+    configuration_name: str = ""
+    session_name: str = ""
+    exported: str = ""
+    version: str = ""
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReviewColumnInfo(BaseModel):
+    """A compared column in ``POST /api/review``.
+
+    Attributes:
+        key: Database column name (key into the row values).
+        header: Header text in the document.
+    """
+
+    key: str
+    header: str
+
+
+class ReviewRowInfo(BaseModel):
+    """One reviewed document row.
+
+    Attributes:
+        number: Row number in the table (1 = first item row).
+        id: Item ID.
+        status: ``ok``, ``different`` or ``unknown`` (ID not in the database).
+        duplicate: The ID appears in more than one row.
+        values: Document value per compared column.
+        database: Database value of each differing column.
+    """
+
+    number: int
+    id: str
+    status: str
+    duplicate: bool = False
+    values: dict[str, str]
+    database: dict[str, str] = Field(default_factory=dict)
+
+
+class ReviewResponse(BaseModel):
+    """Response of ``POST /api/review``: a document's table compared with the database.
+
+    Attributes:
+        path: The document's full path.
+        file_name: Its file name.
+        columns: Compared columns, in document order.
+        skipped: Headers of columns not compared (input, blank, unmatched).
+        rows: Reviewed rows, in document order.
+        counts: Rows per status (``ok``, ``different``, ``unknown``) plus ``duplicate``.
+        warnings: Problems met while reading the table.
+    """
+
+    path: str
+    file_name: str
+    columns: list[ReviewColumnInfo]
+    skipped: list[str]
+    rows: list[ReviewRowInfo]
+    counts: dict[str, int]
+    warnings: list[str] = Field(default_factory=list)
+
+
 class OpenRequest(BaseModel):
     """Body of ``POST /api/open``.
 
     Attributes:
         file_name: Name of an exported document in the output folder (as
             returned by the export); not a path.
+        path: Instead of ``file_name``: full path of a document opened or
+            written by this run of the tool (e.g. one updated in place).
         folder: True to show the output folder (with the file selected where
             the system supports it) instead of opening the document.
     """
 
-    file_name: str = Field(min_length=1, max_length=260)
+    file_name: str = Field(default="", max_length=260)
+    path: str = Field(default="", max_length=1000)
     folder: bool = False
 
 
@@ -370,14 +469,22 @@ class ExportRequest(BaseModel):
             per item ID and column name.
         file_name: Name of the Word file in the output folder (``.docx`` optional).
         configuration_name: Text for ``{{CONFIGURATION_NAME}}`` in the template.
+        session_name: Session name, recorded in the document's properties.
         overwrite: Replace an existing file of that name (otherwise 409).
+        document_path: Declared list document to update instead of starting
+            from the template ('' = template). Local requests only.
+        in_place: Write the update back into ``document_path`` (after a
+            backup) instead of to ``file_name`` in the output folder.
     """
 
     selected_ids: list[str]
     user_values: dict[str, dict[str, str]] = Field(default_factory=dict)
     file_name: str = Field(default="declared_list", max_length=200)
     configuration_name: str = Field(default="", max_length=500)
+    session_name: str = Field(default="", max_length=200)
     overwrite: bool = False
+    document_path: str = Field(default="", max_length=1000)
+    in_place: bool = False
 
 
 class ExportResponse(BaseModel):
@@ -394,6 +501,8 @@ class ExportResponse(BaseModel):
             left empty (setting off).
         database_warning: Warning when the item database is older than the
             limit ('' if not); the document was still written.
+        backup: Backup copy made before updating a document in place ('' if none).
+        notes: Other things to know about the written document.
     """
 
     path: str
@@ -403,6 +512,8 @@ class ExportResponse(BaseModel):
     empty_inputs: dict[str, int] = Field(default_factory=dict)
     empty_input_text: str = ""
     database_warning: str = ""
+    backup: str = ""
+    notes: list[str] = Field(default_factory=list)
 
 
 def output_file_name(name: str) -> str:
@@ -478,6 +589,8 @@ def create_app(
         The configured application.
     """
     cfg = settings or Config()
+    # Documents opened or written by this run: the only full paths /api/open accepts.
+    documents: set[Path] = set()
     app = FastAPI(title="Declared List Generator", version=get_version())
 
     @app.middleware("http")
@@ -724,23 +837,35 @@ def create_app(
         return Response(status_code=204)
 
     @app.post("/api/export", response_model=ExportResponse)
-    def export(req: ExportRequest) -> ExportResponse:
-        """Write the declared list .docx for the selected items to the output folder.
+    def export(req: ExportRequest, request: Request) -> ExportResponse:
+        """Write the declared list .docx for the selected items.
 
-        Rows follow database order (not click order) so the output is stable.
-        An existing file is only replaced when ``overwrite`` is set (409 otherwise),
-        so the GUI can ask first.
+        From the template to the output folder, or, with ``document_path``,
+        into an opened declared list document: back into that file
+        (``in_place``, after a backup in ``<output folder>/backups``) or as a
+        new file in the output folder. Rows follow database order (not click
+        order) so the output is stable. A file in the output folder is only
+        replaced when ``overwrite`` is set (409 otherwise), so the GUI can ask first.
         """
         if not req.selected_ids:
             raise HTTPException(status_code=400, detail="No items selected.")
-        name = output_file_name(req.file_name)
-        target = cfg.output_dir / name
+        source = None
+        if req.document_path.strip():
+            require_local(request)  # the path names a file on this computer
+            source = _checked_path(req.document_path, "Document")
+            if not source.is_file():
+                raise HTTPException(status_code=404, detail=f"Document not found: {source}")
+        if source is not None and req.in_place:
+            name, target = source.name, source
+        else:
+            name = output_file_name(req.file_name)
+            target = cfg.output_dir / name
         table, layout = load_data()
         wanted = set(req.selected_ids)
         unknown = sorted(wanted - {i.id for i in table.items})
         if unknown:
             raise HTTPException(status_code=422, detail=f"Unknown item IDs: {', '.join(unknown)}")
-        if target.exists() and not req.overwrite:
+        if target.exists() and not req.overwrite and not (source is not None and req.in_place):
             raise HTTPException(status_code=409, detail=f"{name} already exists in {cfg.output_dir}.")
         items = [i for i in table.with_user_values(req.user_values) if i.id in wanted]
         # Counted even with the setting off, so the user hears about missing input either way.
@@ -750,36 +875,123 @@ def create_app(
         filled, counts = fill_empty_inputs(items, inputs, cfg.empty_input_text)
         if cfg.mark_empty_inputs:
             items = filled
+        info = DocumentInfo(
+            version=app.version, session_name=req.session_name.strip(),
+            configuration_name=req.configuration_name.strip(), database=cfg.items_file.name,
+            id_column=table.id_column, layout=layout.source if layout else "",
+        )
+        backup, previous = None, None
         try:
-            generate_declared_list(
-                cfg.template_file, table.column_names, items, target, req.configuration_name.strip(), layout,
-                cfg.table_font_size,
-            )
+            if source is None:
+                generate_declared_list(
+                    cfg.template_file, table.column_names, items, target, req.configuration_name.strip(), layout,
+                    cfg.table_font_size, info,
+                )
+            else:
+                backup, previous = update_declared_list(
+                    source, target, table, items, layout, cfg.table_font_size, info, cfg.output_dir / "backups",
+                )
         except OutputLockedError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
         except DocgenError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        documents.add(target.resolve())
+        notes: list[str] = []
+        new_name = req.configuration_name.strip()
+        if previous is not None and previous.configuration_name != new_name:
+            # The body text got the name at the first export; replacing text there could hit other words.
+            notes.append(
+                f"The configuration name in the document text was not changed "
+                f"(it still says '{previous.configuration_name}'); edit it in Word if needed."
+            )
         return ExportResponse(
             path=str(target), file_name=name, count=len(items), warnings=layout.warnings if layout else [],
             empty_inputs={k: n for k, n in counts.items() if n},
             empty_input_text=cfg.empty_input_text if cfg.mark_empty_inputs else "",
             database_warning=database_age()[1],
+            backup=str(backup) if backup else "", notes=notes,
+        )
+
+    @app.post("/api/document/open", response_model=DocumentOpenResponse, dependencies=[Depends(require_local)])
+    def open_declared_list(req: DocumentOpenRequest) -> DocumentOpenResponse:
+        """Read a declared list document back into a selection, typed values and configuration name.
+
+        Local only: the path names any file on this computer.
+        """
+        path = _checked_path(req.path, "Document")
+        table, layout = load_data()
+        try:
+            doc = read_document(path, table, layout)
+        except DocReadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        known = {item.id for item in table.items}
+        inputs = [c.name for c in table.columns if c.user_input]
+        # The empty-input text was written by DLG, not typed, so it must not come back as a value.
+        placeholder = cfg.empty_input_text.strip()
+        user_values: dict[str, dict[str, str]] = {}
+        for row in doc.rows:
+            if row.id not in known or row.id in user_values:
+                continue  # unknown IDs cannot be selected; for duplicates the first row counts
+            values = {k: row.values[k] for k in inputs if row.values.get(k, "") not in ("", placeholder)}
+            if values:
+                user_values[row.id] = values
+        documents.add(path.resolve())
+        info = doc.info
+        exported = ""
+        if info is not None and info.exported is not None:
+            exported = info.exported.astimezone().strftime(DATE_FORMAT)
+        return DocumentOpenResponse(
+            path=str(path), file_name=path.name,
+            selected_ids=[i for i in doc.ids if i in known], unknown_ids=[i for i in doc.ids if i not in known],
+            user_values=user_values,
+            configuration_name=info.configuration_name if info else "",
+            session_name=info.session_name if info else "",
+            exported=exported, version=info.version if info else "", warnings=doc.warnings,
+        )
+
+    @app.post("/api/review", response_model=ReviewResponse, dependencies=[Depends(require_local)])
+    def review(req: DocumentOpenRequest) -> ReviewResponse:
+        """Compare a declared list document's table with the item database (local only: reads a local file)."""
+        path = _checked_path(req.path, "Document")
+        table, layout = load_data()
+        try:
+            doc = read_document(path, table, layout)
+        except DocReadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        documents.add(path.resolve())
+        result = review_document(doc, table)
+        return ReviewResponse(
+            path=str(path), file_name=path.name,
+            columns=[ReviewColumnInfo(key=c.key, header=c.header) for c in result.columns],
+            skipped=result.skipped,
+            rows=[ReviewRowInfo(number=r.number, id=r.id, status=r.status, duplicate=r.duplicate,
+                                values=r.values, database=r.database) for r in result.rows],
+            counts={OK: result.count(OK), DIFFERENT: result.count(DIFFERENT), UNKNOWN: result.count(UNKNOWN),
+                    "duplicate": result.duplicates},
+            warnings=doc.warnings,
         )
 
     @app.post("/api/open", status_code=204, dependencies=[Depends(require_local)])
     def open_document(req: OpenRequest) -> Response:
         """Open an exported document in Word, or show it in its folder.
 
-        Only a plain file name is accepted and it must be an existing ``.docx``
-        in the output folder, so the browser can never make the server open
-        some other file or program.
+        Only a plain file name of an existing ``.docx`` in the output folder,
+        or the full path of a document this run opened or wrote, is accepted,
+        so the browser can never make the server open some other file or program.
         """
-        name = req.file_name
-        if name != Path(name).name or "/" in name or "\\" in name or not name.lower().endswith(".docx"):
-            raise HTTPException(status_code=400, detail=f"Not a document name: {name}")
-        path = cfg.output_dir / name
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail=f"{name} is no longer in {cfg.output_dir}.")
+        if req.path:
+            path = Path(req.path)
+            if not path.is_absolute() or path.resolve() not in documents:
+                raise HTTPException(status_code=400, detail=f"Not a document of this session: {req.path}")
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail=f"{path.name} no longer exists in {path.parent}.")
+        else:
+            name = req.file_name
+            if not name or name != Path(name).name or "/" in name or "\\" in name or not name.lower().endswith(".docx"):
+                raise HTTPException(status_code=400, detail=f"Not a document name: {name}")
+            path = cfg.output_dir / name
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail=f"{name} is no longer in {cfg.output_dir}.")
         try:
             opener(path, req.folder)
         except OpenError as exc:

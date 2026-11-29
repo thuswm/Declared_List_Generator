@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 from docx import Document
@@ -27,8 +30,10 @@ from docx.shared import Emu, Pt
 from docx.table import Table, _Cell, _Row
 from docx.text.paragraph import Paragraph
 
+from dlg.docmeta import DocumentInfo, mark_table, read_info, write_info
+from dlg.docread import DocReadError, find_items_table
 from dlg.layout import HeaderCell, TableLayout
-from dlg.models import Item
+from dlg.models import Item, ItemTable
 
 #: Text of the template paragraph that is replaced by the table.
 PLACEHOLDER = "{{DECLARED_LIST}}"
@@ -162,6 +167,7 @@ def generate_declared_list(
     configuration_name: str = "",
     layout: TableLayout | None = None,
     font_size: float = 0,
+    info: DocumentInfo | None = None,
 ) -> Path:
     """Create a declared list document and save it to disk.
 
@@ -177,6 +183,8 @@ def generate_declared_list(
         layout: Multi-level header and column order from the layout sheet;
             None for the automatic one-row header over ``columns``.
         font_size: Font size (pt) for the whole table; 0 keeps the template's.
+        info: What to record in the document's custom properties (see
+            :mod:`dlg.docmeta`); None records nothing.
 
     Returns:
         The output path.
@@ -187,8 +195,25 @@ def generate_declared_list(
         DocgenError: If the template is missing/invalid, has no placeholder,
             no items were given, or the file cannot be written.
     """
-    doc = build_document(template_path, columns, items, configuration_name, layout, font_size)
-    out = Path(output_path)
+    doc = build_document(template_path, columns, items, configuration_name, layout, font_size, info)
+    return _save(doc, Path(output_path))
+
+
+def _save(doc: DocumentType, out: Path) -> Path:
+    """Save a document via a temporary file next to the target, then move it into place.
+
+    Args:
+        doc: The finished document.
+        out: Target file (folders are created).
+
+    Returns:
+        The target path.
+
+    Raises:
+        OutputLockedError: If the target exists and cannot be replaced
+            (typically because it is open in Word on Windows).
+        DocgenError: If the file cannot be written.
+    """
     tmp = out.with_name(f"~{out.stem}.tmp.docx")
     try:
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +230,101 @@ def generate_declared_list(
     return out
 
 
+def update_declared_list(
+    source_path: str | Path,
+    output_path: str | Path,
+    item_table: ItemTable,
+    items: Sequence[Item],
+    layout: TableLayout | None = None,
+    font_size: float = 0,
+    info: DocumentInfo | None = None,
+    backup_dir: str | Path | None = None,
+) -> tuple[Path | None, DocumentInfo | None]:
+    """Replace the items table of an existing declared list document, keeping everything else.
+
+    The new table goes where the old one was and takes the page width of that
+    section. Other paragraphs, tables, sections, headers and footers are not
+    touched; neither is the configuration name in the body text (it was filled
+    in at the first export). Updating the file in place first copies it to
+    ``backup_dir``.
+
+    Args:
+        source_path: The document to update.
+        output_path: Where to write the result: ``source_path`` to update in
+            place, another file to save the updated document as new.
+        item_table: The current item database (columns, ID column).
+        items: Items to list, in order.
+        layout: The current Word table layout; None for the automatic table.
+        font_size: Font size (pt) for the table; 0 keeps the document's Normal size.
+        info: What to record in the document's custom properties.
+        backup_dir: Folder for the backup copy, used when updating in place.
+
+    Returns:
+        ``(backup file or None if none was made, DLG information the document
+        had before; None for exports older than 0.7.0)``.
+
+    Raises:
+        OutputLockedError: If the target cannot be replaced (open in Word).
+        DocgenError: If the document cannot be read, has no declared list
+            table, or the backup or result cannot be written.
+    """
+    source, out = Path(source_path), Path(output_path)
+    keys: Sequence[str | None] = item_table.column_names if layout is None else layout.column_keys
+    if not keys:
+        raise DocgenError("The item database has no columns to export.")
+    doc = _open_template(source)
+    previous = read_info(doc)
+    try:
+        old = find_items_table(doc, item_table, layout, source.name)
+    except DocReadError as exc:
+        raise DocgenError(str(exc)) from exc
+
+    section = doc.sections[_section_index(doc, old._tbl)]
+    table = _build_table(doc, items, keys, _text_width(section), layout)
+    if font_size:
+        _set_font_size(table, font_size)
+    if layout is not None:
+        _set_rotated_row_heights(table, layout, font_size or _template_font_size(doc))
+    mark_table(table)
+    old._tbl.addprevious(table._tbl)
+    old._tbl.getparent().remove(old._tbl)
+    if info is not None:
+        write_info(doc, info if info.columns is not None else replace(info, columns=list(keys)))
+
+    backup = None
+    if backup_dir is not None and out.resolve() == source.resolve():
+        backup = _backup(source, Path(backup_dir))
+    _save(doc, out)
+    return backup, previous
+
+
+def _backup(path: Path, folder: Path) -> Path:
+    """Copy a document to the backup folder under a time-stamped name.
+
+    Args:
+        path: The document.
+        folder: Backup folder (created if needed).
+
+    Returns:
+        The backup file, e.g. ``Rig 7 2026-11-29 143005.docx`` (no colons: Windows forbids them).
+
+    Raises:
+        DocgenError: If the copy cannot be made; the document is then not changed.
+    """
+    stamp = datetime.now().strftime("%Y-%m-%d %H%M%S")
+    target = folder / f"{path.stem} {stamp}{path.suffix}"
+    n = 2
+    while target.exists():  # two updates within one second
+        target = folder / f"{path.stem} {stamp} ({n}){path.suffix}"
+        n += 1
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    except OSError as exc:
+        raise DocgenError(f"Cannot make a backup of {path.name} in {folder}: {exc.strerror or exc}") from exc
+    return target
+
+
 def build_document(
     template_path: str | Path,
     columns: Sequence[str],
@@ -212,6 +332,7 @@ def build_document(
     configuration_name: str = "",
     layout: TableLayout | None = None,
     font_size: float = 0,
+    info: DocumentInfo | None = None,
 ) -> DocumentType:
     """Load the template, fill in text placeholders and insert the items table.
 
@@ -223,6 +344,8 @@ def build_document(
         layout: Header and column order from the layout sheet (``columns``
             is then ignored); None for the automatic table.
         font_size: Font size (pt) for the whole table; 0 keeps the template's.
+        info: What to record in the document's custom properties; its
+            ``columns`` default to the Word columns. None records nothing.
 
     Returns:
         The populated document (not yet saved).
@@ -241,11 +364,16 @@ def build_document(
     # Before the table exists, so item text that happens to contain a
     # placeholder is never substituted.
     for paragraph in _all_paragraphs(doc):
-        _replace_in_paragraph(paragraph, CONFIGURATION_PLACEHOLDER, _clean(configuration_name))
+        _replace_in_paragraph(paragraph, CONFIGURATION_PLACEHOLDER, clean_text(configuration_name))
 
     placeholder = _find_placeholder(doc)
     section = doc.sections[_section_index(doc, placeholder._p)]
     table = _build_table(doc, items, keys, _text_width(section), layout)
+    mark_table(table)  # lets DLG find its table again when the document is opened later
+    if info is not None:
+        if info.columns is None:
+            info = replace(info, columns=list(keys))
+        write_info(doc, info)
     if font_size:
         _set_font_size(table, font_size)
     if layout is not None:
@@ -447,16 +575,19 @@ def _text_width(section: Section) -> int:
     return int(section.page_width - section.left_margin - section.right_margin)
 
 
-def _clean(text: str) -> str:
-    """Strip characters that cannot be stored in a Word document.
+def clean_text(text: str) -> str:
+    """Prepare text for a Word document: drop characters XML cannot store, unify line endings.
+
+    python-docx turns both ``\r`` and ``\n`` into a line break, so a Windows
+    ``\r\n`` would otherwise become two (an empty line in the cell).
 
     Args:
         text: Raw cell text.
 
     Returns:
-        Text safe to write into XML.
+        Text safe to write into XML, with ``\n`` as the only line ending.
     """
-    return _CONTROL_CHARS.sub("", text)
+    return _CONTROL_CHARS.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _build_table(
@@ -493,7 +624,7 @@ def _build_table(
         row = table.add_row()
         _no_split(row)
         for cell, name in zip(row.cells, columns):
-            cell.text = "" if name is None else _clean(item.values.get(name, ""))
+            cell.text = "" if name is None else clean_text(item.values.get(name, ""))
 
     # Word honours per-cell widths but LibreOffice and others follow the column
     # grid, so set both, plus a fixed layout and total width, to render alike.
@@ -581,7 +712,7 @@ def _fill_header_cell(cell: _Cell, spec: HeaderCell) -> None:
         spec: Its layout: text (line breaks from Excel's Alt+Enter are kept),
             alignment and rotation (see :data:`TEXT_DIRECTIONS`).
     """
-    cell.text = _clean(spec.text)  # python-docx turns "\n" into a line break
+    cell.text = clean_text(spec.text)  # python-docx turns "\n" into a line break
     paragraph_align, cell_valign = word_alignment(spec)
     for paragraph in cell.paragraphs:
         paragraph.alignment = PARAGRAPH_ALIGN[paragraph_align]

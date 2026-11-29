@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
+  chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
 } from '../../src/dlg/static/logic.js';
 
@@ -258,6 +258,20 @@ test('widthPercent: rounds, keeps slivers visible', () => {
   assert.equal(widthPercent(0.004), '<1%');
   assert.equal(widthPercent(0), '0%');
   assert.equal(widthPercent(1), '100%');
+});
+
+test('reviewSummary: totals and only the non-zero problems', () => {
+  assert.equal(reviewSummary({ ok: 3, different: 0, unknown: 0, duplicate: 0 }), '3 rows: 3 OK');
+  assert.equal(reviewSummary({ ok: 10, different: 1, unknown: 1, duplicate: 2 }),
+    '12 rows: 10 OK · 1 different · 1 ID not in the database · 2 with a repeated ID');
+  assert.equal(reviewSummary({ ok: 0, different: 0, unknown: 1, duplicate: 0 }), '1 row: 0 OK · 1 ID not in the database');
+});
+
+test('reviewRowsShown: problems only keeps different, unknown and repeated rows', () => {
+  const rows = [{ status: 'ok', duplicate: false }, { status: 'different', duplicate: false },
+    { status: 'unknown', duplicate: false }, { status: 'ok', duplicate: true }];
+  assert.deepEqual(reviewRowsShown(rows, true), rows.slice(1));
+  assert.equal(reviewRowsShown(rows, false), rows);
 });
 
 test('layoutScaleText: widths with scale factor and font sizes, parts left out when unknown', () => {

@@ -74,6 +74,7 @@ button.danger { color: var(--danger); }
 .status.error { border-color: var(--danger); color: var(--danger); }
 .status.ok { border-color: var(--ok); color: var(--ok); }
 .status.warn { border-color: var(--accent); }
+.doc-name { font-weight: 600; overflow-wrap: anywhere; }
 .status.db-age { border-color: var(--danger); border-left-width: 4px; }
 
 .table-wrap { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: .5rem; }
@@ -186,5 +187,18 @@ td.input-cell { padding: .2rem .4rem; }
 .layout-table .rotated { display: inline-block; writing-mode: vertical-rl; white-space: pre-line; text-align: left; }
 .layout-table .rotated-up { transform: rotate(180deg); }
 .layout-warnings { margin: .5rem 0; padding-left: 1.2rem; }
+/* Document review dialog. */
+.review-dialog { width: min(72rem, calc(100vw - 2rem)); }
+.review-table { width: 100%; border-collapse: collapse; font-size: .9em; }
+.review-table th, .review-table td {
+  border: 1px solid var(--border); padding: .3rem .45rem; text-align: left; vertical-align: top; white-space: pre-line;
+}
+.review-table th { background: var(--selected); position: sticky; top: 0; }
+.review-table td.review-diff { background: var(--selected); }
+.review-table del { color: var(--danger); }
+.review-table ins { color: var(--ok); text-decoration: none; font-weight: 600; }
+.review-table tr.review-unknown td { color: var(--muted); font-style: italic; }
+.review-status-different, .review-status-unknown { color: var(--danger); font-weight: 600; }
+.review-empty { padding: .6rem; margin: 0; }
 .layout-warnings li { margin: .2rem 0; }
 .layout-warnings li::marker { content: "⚠  "; }

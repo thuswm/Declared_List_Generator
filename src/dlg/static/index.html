@@ -109,6 +109,13 @@
       <div class="row">
         <span class="label-gap"></span>
         <button id="library-btn" type="button">Session library…</button>
+        <button id="doc-open-btn" type="button" title="Read the selection, typed values and configuration name back from a declared list document">Open document…</button>
+        <button id="review-btn" type="button" title="Compare a declared list document's table with the item database (the open document, else choose one)">Review…</button>
+      </div>
+      <div id="doc-row" class="row" hidden>
+        <span class="label-like">Document</span>
+        <span id="doc-name" class="doc-name"></span>
+        <button id="doc-close-btn" type="button" title="Stop working on this document; the selection stays">Close document</button>
       </div>
     </section>
 
@@ -129,6 +136,7 @@
         <button id="file-name-reset" type="button" title="Use the name suggested from the configuration or session name" disabled>Reset name</button>
         <button id="layout-btn" type="button" title="Show the Word table header and any layout warnings">Check Word table…</button>
         <button id="export-btn" type="button" class="primary">Export Word document</button>
+        <button id="export-new-btn" type="button" title="Write the updated document to the output folder under the file name; the opened document stays as it is" hidden>Save as new file</button>
         <button id="open-doc-btn" type="button" hidden>Open document</button>
         <button id="open-folder-btn" type="button" hidden>Open folder</button>
       </div>
@@ -187,6 +195,22 @@
       <button id="library-delete" type="button" class="danger" disabled>Delete</button>
       <button id="library-close" type="button">Close</button>
       <button id="library-load" type="button" class="accent" disabled>Load</button>
+    </div>
+  </dialog>
+
+  <!-- Document review: the document's table compared with the item database. -->
+  <dialog id="review-dialog" class="library-dialog review-dialog" aria-labelledby="review-title">
+    <h2 id="review-title">Review</h2>
+    <p id="review-summary" class="muted small"></p>
+    <label class="inline"><input id="review-only" type="checkbox" checked> Only rows with differences</label>
+    <div class="layout-wrap">
+      <table id="review-table" class="review-table"></table>
+    </div>
+    <p id="review-hint" class="muted small"></p>
+    <ul id="review-warnings" class="layout-warnings" hidden></ul>
+    <p id="review-error" class="browse-error" role="alert" hidden></p>
+    <div class="row browse-actions">
+      <button id="review-close" type="button" class="accent">Close</button>
     </div>
   </dialog>
 

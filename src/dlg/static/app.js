@@ -6,7 +6,8 @@
  */
 import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
-  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
+  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
+  reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues,
 } from './logic.js';
 
@@ -33,7 +34,10 @@ const state = {
   savedDatabase: '', // database, ID column and layout settings as last saved (detects a column change)
   fileNameEdited: false, // the user typed a file name; stop suggesting one
   exportedFile: '', // file name of the last export (for Open document / Open folder)
+  exportedPath: '', // its full path (it may be an updated document outside the output folder)
   dirty: false, // selection changed since last load/save
+  // Declared list document being worked on ({path, file_name, exported, version}); null when none.
+  document: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -53,11 +57,15 @@ const el = {
   browseRoots: $('browse-roots'), browseUp: $('browse-up'), browsePath: $('browse-path'), browseGo: $('browse-go'),
   browseList: $('browse-list'), browseError: $('browse-error'), browseChoice: $('browse-choice'),
   browseCancel: $('browse-cancel'), browseSelect: $('browse-select'),
-  clear: $('clear-btn'), count: $('count'), exportBtn: $('export-btn'),
+  clear: $('clear-btn'), count: $('count'), exportBtn: $('export-btn'), exportNewBtn: $('export-new-btn'),
   selectVisible: $('select-visible'), sessionName: $('session-name'), configName: $('config-name'),
   openDoc: $('open-doc-btn'), openFolder: $('open-folder-btn'),
   current: $('current'), fileName: $('file-name'), fileNameReset: $('file-name-reset'), version: $('version'), exitBtn: $('exit-btn'), stopped: $('stopped'),
-  save: $('save-btn'), saveTo: $('save-to-btn'), libraryBtn: $('library-btn'), library: $('library-dialog'),
+  save: $('save-btn'), saveTo: $('save-to-btn'), libraryBtn: $('library-btn'),
+  reviewBtn: $('review-btn'), reviewDialog: $('review-dialog'), reviewSummary: $('review-summary'),
+  reviewOnly: $('review-only'), reviewTable: $('review-table'), reviewHint: $('review-hint'),
+  reviewWarnings: $('review-warnings'), reviewError: $('review-error'), reviewClose: $('review-close'),
+  docOpenBtn: $('doc-open-btn'), docRow: $('doc-row'), docName: $('doc-name'), docCloseBtn: $('doc-close-btn'), library: $('library-dialog'),
   libraryFolder: $('library-folder'), libraryChange: $('library-change'), librarySearch: $('library-search'),
   libraryCount: $('library-count'), libraryRows: $('library-rows'), libraryEmpty: $('library-empty'),
   libraryError: $('library-error'), librarySkipped: $('library-skipped'), libraryChoice: $('library-choice'),
@@ -209,6 +217,7 @@ function updateSummary() {
   el.selectVisible.indeterminate = hs === 'some';
   el.selectVisible.disabled = shown.length === 0;
   el.exportBtn.disabled = n === 0;
+  el.exportNewBtn.disabled = n === 0;
   const nFilters = Object.keys(state.filter.columns).length;
   el.clearFilters.textContent = nFilters ? `Clear filters (${nFilters})` : 'Clear filters';
   el.clearFilters.disabled = nFilters === 0;
@@ -525,6 +534,188 @@ function applySession(session, kind, path) {
   }
 }
 
+// ---- Declared list documents ---------------------------------------------
+
+/** Choose a declared list document (starting in the output folder) and open it. */
+function chooseDocument() {
+  if (!confirmDiscard()) return;
+  const output = state.savedSettings?.output_dir || '';
+  openBrowse({
+    title: 'Open a declared list document (.docx)',
+    files: true,
+    ext: '.docx',
+    start: state.document?.path || output,
+    shortcuts: output ? [{ name: 'Output folder', path: output }] : [],
+    selectLabel: 'Open document',
+    onChoose: (path) => openDocument(path),
+  });
+}
+
+/**
+ * Read a document's table back into the selection, typed values and configuration name.
+ * The session name recorded in the document is only put in the field: saving asks before
+ * overwriting a session of that name, as for any new session.
+ * @param {string} path Full path of the .docx file.
+ */
+async function openDocument(path) {
+  try {
+    const doc = await sendJson('/api/document/open', 'POST', { path });
+    state.selected = new Set(doc.selected_ids);
+    state.userValues = doc.user_values;
+    state.sessionName = '';
+    state.sessionKind = 'user';
+    state.sessionPath = '';
+    state.configurationName = doc.configuration_name;
+    state.dirty = false;
+    el.sessionName.value = doc.session_name;
+    el.configName.value = doc.configuration_name;
+    el.fileName.value = doc.file_name.replace(/\.docx$/i, '');
+    state.fileNameEdited = true; // the document's own name, not a suggestion
+    el.fileNameReset.disabled = false;
+    state.document = { path: doc.path, file_name: doc.file_name, exported: doc.exported, version: doc.version };
+    renderDocument();
+    renderCurrent();
+    renderRows();
+    const n = doc.selected_ids.length;
+    const notes = [];
+    if (doc.unknown_ids.length) {
+      notes.push(`${doc.unknown_ids.length} item(s) are no longer in the database and were skipped: `
+        + `${doc.unknown_ids.join(', ')}.`);
+    }
+    if (!doc.version) notes.push('The document is older than DLG 0.7.0: enter the configuration name if needed.');
+    notes.push(...doc.warnings);
+    showStatus([`Opened ${doc.file_name} (${n} item${n === 1 ? '' : 's'}).`, ...notes].join(' '),
+      doc.unknown_ids.length || doc.warnings.length ? 'warn' : 'ok');
+  } catch (err) {
+    showStatus(err.message, 'error');
+  }
+}
+
+/** Last review result from the server (re-rendered when "Only rows with differences" changes). */
+let lastReview = null;
+
+/** Review the open document, or choose a document to review. */
+function startReview() {
+  if (state.document) {
+    reviewDocument(state.document.path);
+    return;
+  }
+  const output = state.savedSettings?.output_dir || '';
+  openBrowse({
+    title: 'Review a declared list document (.docx)',
+    files: true,
+    ext: '.docx',
+    start: output,
+    shortcuts: output ? [{ name: 'Output folder', path: output }] : [],
+    selectLabel: 'Review',
+    onChoose: (path) => reviewDocument(path),
+  });
+}
+
+/**
+ * Compare a document's table with the database and show the result.
+ * @param {string} path Full path of the .docx file.
+ */
+async function reviewDocument(path) {
+  lastReview = null;
+  el.reviewTable.replaceChildren();
+  el.reviewWarnings.replaceChildren();
+  el.reviewWarnings.hidden = true;
+  el.reviewError.hidden = true;
+  el.reviewHint.textContent = '';
+  el.reviewSummary.textContent = 'Reading…';
+  el.reviewDialog.showModal();
+  try {
+    lastReview = await sendJson('/api/review', 'POST', { path });
+    renderReview();
+  } catch (err) {
+    el.reviewSummary.textContent = '';
+    el.reviewError.textContent = err.message;
+    el.reviewError.hidden = false;
+  }
+}
+
+/** Draw the last review: summary, the rows (all or only problems), hint and warnings. */
+function renderReview() {
+  const review = lastReview;
+  if (!review) return;
+  el.reviewSummary.textContent = `${review.file_name} · ${reviewSummary(review.counts)}`;
+  el.reviewSummary.title = review.path;
+  const thead = document.createElement('thead');
+  const head = document.createElement('tr');
+  for (const text of ['Row', 'ID', 'Status', ...review.columns.map((c) => c.header)]) head.append(make('th', text));
+  thead.append(head);
+  const tbody = document.createElement('tbody');
+  const STATUS = { ok: 'OK', different: 'Different', unknown: 'Not in the database' };
+  for (const row of reviewRowsShown(review.rows, el.reviewOnly.checked)) {
+    const tr = document.createElement('tr');
+    if (row.status === 'unknown') tr.classList.add('review-unknown');
+    tr.append(make('td', String(row.number)), make('td', row.id));
+    tr.append(make('td', STATUS[row.status] + (row.duplicate ? ' · repeated ID' : ''), `review-status-${row.status}`));
+    for (const column of review.columns) {
+      const td = document.createElement('td');
+      const value = row.values[column.key] ?? '';
+      if (column.key in row.database) {
+        // Document value struck through, then the database value: what an update would write.
+        td.classList.add('review-diff');
+        td.title = 'Document → database';
+        td.append(make('del', value || '(empty)'), ' → ', make('ins', row.database[column.key] || '(empty)'));
+      } else {
+        td.textContent = value;
+      }
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  if (!tbody.children.length) {
+    const td = make('td', review.rows.length ? 'No rows with differences.' : 'The table has no item rows.', 'review-empty');
+    td.colSpan = 3 + review.columns.length;
+    const tr = document.createElement('tr');
+    tr.append(td);
+    tbody.append(tr);
+  }
+  el.reviewTable.replaceChildren(thead, tbody);
+  const problems = review.counts.different + review.counts.unknown;
+  const skipped = review.skipped.length ? ` Not compared: ${review.skipped.join(', ')} (typed or blank columns).` : '';
+  let fix = '';
+  if (problems && state.document?.path === review.path) {
+    fix = `Update ${review.file_name} rewrites the table from the database (typed values are kept; `
+      + 'IDs not in the database are left out).';
+  } else if (problems) {
+    fix = 'To fix the document: Open document…, then Update.';
+  } else if (!review.rows.length) {
+    fix = 'The table has no item rows.';
+  } else {
+    fix = 'The document matches the database.';
+  }
+  el.reviewHint.textContent = fix + skipped;
+  for (const warning of review.warnings) el.reviewWarnings.append(make('li', warning));
+  el.reviewWarnings.hidden = review.warnings.length === 0;
+}
+
+/** Stop working on the open document; the selection and values stay. */
+function closeDocument() {
+  const name = state.document?.file_name;
+  state.document = null;
+  renderDocument();
+  if (name) showStatus(`Closed ${name}. The selection stays; Export makes a new document from the template.`);
+}
+
+/** Show which document is being worked on (the "Document" row of the Session panel). */
+function renderDocument() {
+  const doc = state.document;
+  el.docRow.hidden = !doc;
+  el.exportNewBtn.hidden = !doc;
+  el.exportBtn.textContent = doc ? `Update ${doc.file_name}` : 'Export Word document';
+  el.exportBtn.title = doc
+    ? `Write the new table into ${doc.file_name}; the rest of the document stays. A backup is made first.`
+    : '';
+  if (!doc) return;
+  el.docName.textContent = `Editing: ${doc.file_name}`;
+  const exported = doc.exported ? `Exported ${doc.exported}${doc.version ? ` by DLG ${doc.version}` : ''}` : '';
+  el.docName.title = [doc.path, exported].filter(Boolean).join('\n');
+}
+
 /** "Save to…": choose a folder (the libraries are offered as shortcuts), then save there. */
 function saveSessionTo() {
   if (!requireSessionName()) return;
@@ -807,6 +998,11 @@ function changeLibraryFolder() {
 /** Wire up the session library dialog. */
 function bindLibraryEvents() {
   el.libraryBtn.addEventListener('click', openLibrary);
+  el.docOpenBtn.addEventListener('click', chooseDocument);
+  el.docCloseBtn.addEventListener('click', closeDocument);
+  el.reviewBtn.addEventListener('click', startReview);
+  el.reviewOnly.addEventListener('change', renderReview);
+  el.reviewClose.addEventListener('click', () => el.reviewDialog.close());
   el.libraryClose.addEventListener('click', () => el.library.close());
   el.libraryLoad.addEventListener('click', loadFromLibrary);
   el.libraryDelete.addEventListener('click', deleteFromLibrary);
@@ -871,18 +1067,26 @@ function useSuggestedName() {
 }
 
 /**
- * Write the Word document for the selection to the output folder.
- * Asks before replacing an existing file of the same name.
+ * Write the Word document for the selection. Without an open document: from the template
+ * to the output folder. With one: back into it (in place, after a backup), or with
+ * `asNew` into the output folder under the file name. Asks before replacing a file there.
+ * @param {boolean} [asNew] Save an open document's update as a new file.
  */
-async function exportDocument() {
+async function exportDocument(asNew = false) {
   el.exportBtn.disabled = true;
+  el.exportNewBtn.disabled = true;
   if (!el.fileName.value.trim()) useSuggestedName(); // e.g. Enter pressed in an emptied field
+  const doc = state.document;
+  const inPlace = Boolean(doc) && !asNew;
   const body = {
     selected_ids: [...state.selected],
     user_values: state.userValues,
     file_name: el.fileName.value.trim(),
     configuration_name: el.configName.value.trim(),
+    session_name: el.sessionName.value.trim(),
     overwrite: false,
+    document_path: doc ? doc.path : '',
+    in_place: inPlace,
   };
   try {
     let result;
@@ -897,11 +1101,15 @@ async function exportDocument() {
       result = await sendJson('/api/export', 'POST', { ...body, overwrite: true });
     }
     const notes = [emptyInputsText(result.empty_inputs, result.empty_input_text),
-      layoutWarningText(result.warnings), result.database_warning].filter(Boolean);
+      layoutWarningText(result.warnings), result.database_warning, ...result.notes].filter(Boolean);
     showDatabaseAge(result.database_warning);
-    showStatus([`Saved ${result.count} item${result.count === 1 ? '' : 's'} to ${result.path}.`, ...notes].join(' '),
-      notes.length ? 'warn' : 'ok');
+    const items = `${result.count} item${result.count === 1 ? '' : 's'}`;
+    const done = inPlace
+      ? `Updated ${result.path} (${items}).${result.backup ? ` Backup of the previous version: ${result.backup}.` : ''}`
+      : `Saved ${items} to ${result.path}.`;
+    showStatus([done, ...notes].join(' '), notes.length ? 'warn' : 'ok');
     state.exportedFile = result.file_name;
+    state.exportedPath = result.path;
     el.openDoc.title = `Open ${result.file_name} in Word`;
     el.openFolder.title = `Show ${result.file_name} in its folder`;
     el.openDoc.hidden = false;
@@ -920,7 +1128,7 @@ async function exportDocument() {
 async function openExported(folder) {
   if (!state.exportedFile) return;
   try {
-    await sendJson('/api/open', 'POST', { file_name: state.exportedFile, folder });
+    await sendJson('/api/open', 'POST', { path: state.exportedPath, folder });
     showStatus(folder ? `Opened the folder of ${state.exportedFile}.` : `Opening ${state.exportedFile}…`);
   } catch (err) {
     showStatus(err.message, 'error');
@@ -1321,7 +1529,8 @@ function bindEvents() {
   el.clear.addEventListener('click', () => { changeSelection(new Set()); renderRows(); });
   el.save.addEventListener('click', () => saveSession());
   el.saveTo.addEventListener('click', saveSessionTo);
-  el.exportBtn.addEventListener('click', exportDocument);
+  el.exportBtn.addEventListener('click', () => exportDocument());
+  el.exportNewBtn.addEventListener('click', () => exportDocument(true));
   el.openDoc.addEventListener('click', () => openExported(false));
   el.openFolder.addEventListener('click', () => openExported(true));
   el.sessionName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSession(); });
@@ -1337,7 +1546,10 @@ function bindEvents() {
   // Only a field that is *left* empty goes back to following the configuration/session name.
   el.fileName.addEventListener('blur', () => { if (!el.fileName.value.trim()) useSuggestedName(); });
   el.fileNameReset.addEventListener('click', () => { useSuggestedName(); el.fileName.focus(); });
-  el.fileName.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !el.exportBtn.disabled) exportDocument(); });
+  el.fileName.addEventListener('keydown', (e) => {
+    // Enter in the name field means "save under this name": with an open document, as a new file.
+    if (e.key === 'Enter' && !el.exportBtn.disabled) exportDocument(Boolean(state.document));
+  });
   window.addEventListener('beforeunload', (e) => { if (state.dirty) e.preventDefault(); });
 }
 
