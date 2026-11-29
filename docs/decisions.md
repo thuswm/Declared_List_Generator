@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Database age check (0.6.0 step 4)
+- User's choice: warn, don't block. Setting `max_database_age_days` (int, default 3, 0 = off, max 3650; TOML must be an integer, `true`/`"3"`/`2.5` refused). Age = the file's **last-modified time** (`dlg/freshness.py`, local naive datetimes on both sides). Warn when the age is *more than* the limit; the message shows the date and whole days ("5 days ago (limit 3 days)").
+- Shown in `GET /api/items` (`database_modified`, `database_warning`) → a separate, persistent banner (`#db-age`), not the status bar, which later messages overwrite. The export response repeats it, and it is checked fresh on every load/export, so a page left open still warns at export. `GET /api/headers` also returns `modified`, so Settings shows the date of the file in the *Item database* field (also before saving). A changed limit reloads the items so the banner updates.
+- Tests: the shared API fixture sets the limit to 0, because the example database's mtime is the checkout time (it was 10 days old here). Age tests set mtimes with `os.utime`.
+
 ## 2026-11-29 – Layout guide and scale info (0.6.0 step 3)
 - The guide is **`src/dlg/static/layout-guide.html`**, not `docs/layout-guide.md` as planned: the dialog's link must work offline from the running app, which only serves `static/` (packaged via `package-data`), and there is no Markdown renderer in the stdlib/allowed deps. README links to the file. It covers width scaling (worked example with the example template's 23.4 cm), row heights, what carries over and what is ignored. The sheet rules themselves stay in the README.
 - *Check Word table…* shows a scale line: Excel table width in cm (`layout.excel_width_cm`: width units × 7 px ÷ 96 dpi, which assumes Excel's default Calibri 11, so it is shown as "≈"), Word width (`docgen.table_page`: usable width of the placeholder's section) with the factor, and both font sizes. Excel header font size = the **most common** `font.sz` of header cells with text (None → 11).

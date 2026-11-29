@@ -24,6 +24,8 @@
   </div>
 
   <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+  <!-- Stays visible (unlike the status bar) while the item database is older than the limit in Settings. -->
+  <div id="db-age" class="status warn db-age" role="alert" hidden></div>
 
   <main>
     <details id="settings" class="panel settings">
@@ -33,6 +35,7 @@
         <input id="items-file" type="text" class="wide path" spellcheck="false" placeholder="Full path to the .xlsx file">
         <button id="items-browse" type="button">Browse…</button>
         <button type="button" class="open-setting" data-setting="items_file" title="Open the saved item database in Excel">Open</button>
+        <span id="items-date" class="muted small"></span>
       </div>
       <div class="row">
         <label for="id-column">ID column</label>
@@ -71,6 +74,11 @@
         <input id="empty-text" type="text" maxlength="100" class="font-size" spellcheck="false" placeholder="TBD"
                aria-label="Text for empty input cells">
         <span class="muted small">in Word cells of input (*) columns left empty</span>
+      </div>
+      <div class="row">
+        <label for="db-age-days">Database age warning</label>
+        <input id="db-age-days" type="number" min="0" max="3650" step="1" class="font-size" placeholder="0">
+        <span class="muted small">days · warn when the item database file is older · 0 or empty = off</span>
       </div>
       <div class="row">
         <label for="output-dir">Output folder</label>

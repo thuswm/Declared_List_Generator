@@ -63,6 +63,8 @@ class Config:
         empty_input_text: Text for those cells (e.g. ``TBD``).
         output_dir: Folder where generated Word documents are written.
         id_column: Header of the item-database column holding the unique item IDs.
+        max_database_age_days: Warn when the item database file is older
+            than this many days; 0 turns the check off.
         host: Interface the server binds to (localhost: no authentication).
         port: Port the server listens on.
     """
@@ -78,6 +80,7 @@ class Config:
     empty_input_text: str = "TBD"
     output_dir: Path = field(default_factory=lambda: _default_path("output"))
     id_column: str = "ID"
+    max_database_age_days: int = 3
     host: str = "127.0.0.1"
     port: int = 8000
 
@@ -101,6 +104,24 @@ def font_size_problem(size: float) -> str | None:
     if not MIN_FONT_SIZE <= size <= MAX_FONT_SIZE or (size * 2) != int(size * 2):
         return (f"Table font size must be 0 (template font) or {MIN_FONT_SIZE:g}–{MAX_FONT_SIZE:g} pt "
                 "in steps of 0.5.")
+    return None
+
+
+#: Largest accepted database age limit (days); about ten years, only to catch typos.
+MAX_DATABASE_AGE_DAYS = 3650
+
+
+def database_age_problem(days: object) -> str | None:
+    """Check the database age limit.
+
+    Args:
+        days: Limit in days; 0 means "no check".
+
+    Returns:
+        A message describing the problem, or None if the limit is valid.
+    """
+    if not isinstance(days, int) or isinstance(days, bool) or not 0 <= days <= MAX_DATABASE_AGE_DAYS:
+        return f"Database age warning must be a whole number of days, 0 (off) to {MAX_DATABASE_AGE_DAYS}."
     return None
 
 
@@ -252,6 +273,12 @@ def load_config(path: Path | None = None) -> Config:
             if not isinstance(value, bool):
                 raise ConfigError(f"Configuration file {path}: 'mark_empty_inputs' must be true or false.")
             config.mark_empty_inputs = value
+            continue
+        if f.name == "max_database_age_days":
+            problem = database_age_problem(value)
+            if problem:
+                raise ConfigError(f"Configuration file {path}: {problem}")
+            config.max_database_age_days = value
             continue
         expected = int if f.name == "port" else str
         if not isinstance(value, expected) or isinstance(value, bool):

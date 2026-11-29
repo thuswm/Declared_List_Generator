@@ -102,6 +102,7 @@ To open it for editing: `xdg-open ~/.config/dlg/config.toml` (Linux),
 | `table_font_size` | `0`                                      | Word table font size in pt (4–72, steps of 0.5); 0 = the template's size |
 | `mark_empty_inputs` | `false`                                | Write `empty_input_text` into empty cells of input (`*`) columns in Word |
 | `empty_input_text` | `TBD`                                   | Text for those cells (1–100 characters) |
+| `max_database_age_days` | `3`                                | Warn when the item database file is older than this many days; 0 = off |
 | `host`, `port`  | `127.0.0.1`, `8000`                        | Where the server listens                 |
 
 Relative paths in the file are resolved against the folder containing it.
@@ -312,6 +313,13 @@ sheet as the Word table's (*Table font size*) to judge the proportions.
   chosen layout file must contain the named sheet.
 
 ## Behaviour worth knowing
+
+- **Database age:** the item database must be kept up to date. When its file
+  was last changed more than `max_database_age_days` ago (Settings →
+  *Database age warning*, default 3 days), a red-edged banner says so ("Item
+  database last updated 2026-11-24 14:46, 5 days ago …") and the export
+  summary repeats it. Exporting still works. The age is the file's
+  last-modified time; Settings shows it next to the *Item database* path.
 
 - After an export, **Open document** opens it in the program registered for
   `.docx` (normally Word) and **Open folder** shows it in its folder (on

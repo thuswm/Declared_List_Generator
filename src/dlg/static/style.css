@@ -74,6 +74,7 @@ button.danger { color: var(--danger); }
 .status.error { border-color: var(--danger); color: var(--danger); }
 .status.ok { border-color: var(--ok); color: var(--ok); }
 .status.warn { border-color: var(--accent); }
+.status.db-age { border-color: var(--danger); border-left-width: 4px; }
 
 .table-wrap { max-height: 62vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: .5rem; }
 table { width: 100%; border-collapse: collapse; }
