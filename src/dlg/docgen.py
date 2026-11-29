@@ -57,6 +57,31 @@ MAX_WEIGHT = 40.0
 #: (Excel −90°), ``btLr`` bottom to top (Excel +90°).
 TEXT_DIRECTIONS = {"down": "tbRl", "up": "btLr"}
 
+#: Header ``align`` → Word paragraph alignment.
+PARAGRAPH_ALIGN = {
+    "left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
+    "right": WD_ALIGN_PARAGRAPH.RIGHT, "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
+}
+
+#: Header ``valign`` → Word cell vertical alignment.
+CELL_VALIGN = {
+    "top": WD_CELL_VERTICAL_ALIGNMENT.TOP, "center": WD_CELL_VERTICAL_ALIGNMENT.CENTER,
+    "bottom": WD_CELL_VERTICAL_ALIGNMENT.BOTTOM,
+}
+
+#: Rotated text in Word swaps the two alignments: the paragraph alignment runs
+#: along the turned line (up/down the cell), the cell's vertical alignment
+#: across it (left/right). Per rotation: Excel ``valign`` → paragraph
+#: alignment, Excel ``align`` → cell vertical alignment. Text turned down
+#: starts at the top and its lines stack from the right; text turned up starts
+#: at the bottom and stacks from the left.
+_ROTATED_ALIGN = {
+    "down": ({"top": "left", "center": "center", "bottom": "right"},
+             {"left": "bottom", "center": "center", "justify": "center", "right": "top"}),
+    "up": ({"bottom": "left", "center": "center", "top": "right"},
+           {"left": "top", "center": "center", "justify": "center", "right": "bottom"}),
+}
+
 #: Font size assumed when the template's Normal style sets none (Word's default).
 DEFAULT_FONT_SIZE = 11.0
 
@@ -466,7 +491,7 @@ def _build_table(
         cell = table.cell(spec.row, spec.col)
         if spec.merged:
             cell = cell.merge(table.cell(spec.row + spec.row_span - 1, spec.col + spec.col_span - 1))
-        _fill_header_cell(cell, spec.text, centred=spec.merged, rotation=spec.rotation)
+        _fill_header_cell(cell, spec)
     for row in table.rows[:header_rows]:
         _mark_header_row(row)
     _fix_layout(table, sum(widths))
@@ -514,28 +539,41 @@ def _set_font_size(table: Table, size: float) -> None:
                 el.set(qn("w:val"), half_points)
 
 
-def _fill_header_cell(cell: _Cell, text: str, centred: bool, rotation: str = "") -> None:
-    """Write a header cell: bold text on grey, vertically centred.
+def word_alignment(spec: HeaderCell) -> tuple[str, str]:
+    """Return the Word paragraph and cell alignment that make a header cell look as in Excel.
 
     Args:
-        cell: The (possibly merged) header cell.
-        text: Its text; line breaks from Excel (Alt+Enter) are kept.
-        centred: Centre the text horizontally (used for merged cells, which
-            usually title the columns beneath them).
-        rotation: '' for horizontal text, ``down`` or ``up`` for text turned
-            a quarter (see :data:`TEXT_DIRECTIONS`).
+        spec: Header cell with ``align``/``valign`` as seen in Excel and its ``rotation``.
+
+    Returns:
+        ``(paragraph alignment, cell vertical alignment)``: keys of
+        :data:`PARAGRAPH_ALIGN` and :data:`CELL_VALIGN`.
     """
-    cell.text = _clean(text)  # python-docx turns "\n" into a line break
+    if not spec.rotation:
+        return spec.align, spec.valign
+    along, across = _ROTATED_ALIGN[spec.rotation]
+    return along[spec.valign], across[spec.align]
+
+
+def _fill_header_cell(cell: _Cell, spec: HeaderCell) -> None:
+    """Write a header cell: bold text on grey, aligned and turned as in the layout.
+
+    Args:
+        cell: The (possibly merged) Word header cell.
+        spec: Its layout: text (line breaks from Excel's Alt+Enter are kept),
+            alignment and rotation (see :data:`TEXT_DIRECTIONS`).
+    """
+    cell.text = _clean(spec.text)  # python-docx turns "\n" into a line break
+    paragraph_align, cell_valign = word_alignment(spec)
     for paragraph in cell.paragraphs:
-        if centred:
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        paragraph.alignment = PARAGRAPH_ALIGN[paragraph_align]
         for run in paragraph.runs:
             run.bold = True
-    cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+    cell.vertical_alignment = CELL_VALIGN[cell_valign]
     _shade(cell, "D9D9D9")
-    if rotation:
+    if spec.rotation:
         direction = OxmlElement("w:textDirection")
-        direction.set(qn("w:val"), TEXT_DIRECTIONS[rotation])
+        direction.set(qn("w:val"), TEXT_DIRECTIONS[spec.rotation])
         _add_tc_pr(cell, direction)
 
 

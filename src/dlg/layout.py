@@ -23,6 +23,8 @@ database workbook):
 * Header text rotated 90° in Excel (Format Cells → Alignment → Orientation) is
   rotated in Word too: turned down (−90°, reads top to bottom) or up (+90°).
   Its row gets the Excel row height if one is stored, else an estimated one.
+* Header text is aligned in Word as in Excel (Format Cells → Alignment →
+  Horizontal / Vertical); merged cells use their top-left cell.
 """
 
 from __future__ import annotations
@@ -54,6 +56,21 @@ EXCEL_DEFAULT_WIDTH = 8.43
 #: reads bottom to top) as 90 and −90° (top to bottom) as 180.
 ROTATIONS = {90: "up", 180: "down"}
 
+#: Excel horizontal alignment → header ``align``. Excel's *General* (None) shows
+#: text left-aligned, and header cells hold text, so it becomes ``left``.
+HORIZONTAL = {
+    None: "left", "general": "left", "left": "left", "fill": "left",
+    "center": "center", "centerContinuous": "center",
+    "right": "right", "justify": "justify", "distributed": "justify",
+}
+
+#: Excel vertical alignment → header ``valign``. Excel's default (None) is bottom;
+#: Word cells have no "justify" vertically, so the spread variants are centred.
+VERTICAL = {
+    None: "bottom", "bottom": "bottom", "top": "top",
+    "center": "center", "justify": "center", "distributed": "center",
+}
+
 
 class LayoutError(Exception):
     """Raised when the layout sheet cannot be used."""
@@ -71,6 +88,11 @@ class HeaderCell:
         col_span: Number of columns the cell covers.
         rotation: '' for horizontal text, ``down`` (reads top to bottom) or
             ``up`` (bottom to top).
+        align: Horizontal alignment as seen in Excel: ``left``, ``center``,
+            ``right`` or ``justify``. For rotated text this is still the
+            position across the cell as the sheet shows it.
+        valign: Vertical alignment as seen in Excel: ``top``, ``center`` or
+            ``bottom``. The defaults (left, centre) are the automatic table's look.
     """
 
     row: int
@@ -79,6 +101,8 @@ class HeaderCell:
     row_span: int = 1
     col_span: int = 1
     rotation: str = ""
+    align: str = "left"
+    valign: str = "center"
 
     @property
     def merged(self) -> bool:
@@ -286,6 +310,7 @@ def parse_layout(ws: Worksheet, source: str) -> TableLayout:
         cells = [HeaderCell(0, i, col.name) for i, col in enumerate(columns)]
         header_first = map_row
     warnings.extend(_read_rotations(ws, cells, header_first, first_col))
+    _read_alignments(ws, cells, header_first, first_col)
     header_rows = max(map_row - first_row, 1)
     return TableLayout(
         columns=columns,
@@ -326,6 +351,22 @@ def _read_rotations(ws: Worksheet, cells: list[HeaderCell], first_row: int, firs
                 "Use +90° or −90° (Format Cells → Alignment → Orientation) to rotate it."
             )
     return warnings
+
+
+def _read_alignments(ws: Worksheet, cells: list[HeaderCell], first_row: int, first_col: int) -> None:
+    """Copy the Excel alignment of each header cell (its top-left cell) into ``align``/``valign``.
+
+    Args:
+        ws: The layout sheet (full mode, so cell formats are loaded).
+        cells: Header cells, updated in place.
+        first_row: Sheet row (1-based) of header row 0.
+        first_col: Sheet column (1-based) of table column 0.
+    """
+    for cell in cells:
+        alignment = ws.cell(first_row + cell.row, first_col + cell.col).alignment
+        # Unknown values (none exist in Excel today) fall back to Excel's own defaults.
+        cell.align = HORIZONTAL.get(alignment.horizontal, "left")
+        cell.valign = VERTICAL.get(alignment.vertical, "bottom")
 
 
 def _row_height(ws: Worksheet, row: int) -> float | None:

@@ -192,6 +192,8 @@ class HeaderCellInfo(BaseModel):
         row_span: Header rows covered.
         col_span: Columns covered.
         rotation: '' (horizontal), ``down`` or ``up``.
+        align: Horizontal alignment as in Excel (``left``/``center``/``right``/``justify``).
+        valign: Vertical alignment as in Excel (``top``/``center``/``bottom``).
     """
 
     row: int
@@ -200,6 +202,8 @@ class HeaderCellInfo(BaseModel):
     row_span: int = 1
     col_span: int = 1
     rotation: str = ""
+    align: str = "left"
+    valign: str = "center"
 
 
 class LayoutResponse(BaseModel):
@@ -542,7 +546,7 @@ def create_app(
         return LayoutResponse(
             source=source, header_rows=header_rows, columns=columns,
             cells=[HeaderCellInfo(row=c.row, col=c.col, text=c.text, row_span=c.row_span, col_span=c.col_span,
-                                  rotation=c.rotation)
+                                  rotation=c.rotation, align=c.align, valign=c.valign)
                    for c in cells],
             widths=[round(w / total, 4) for w in weights], warnings=warnings,
         )

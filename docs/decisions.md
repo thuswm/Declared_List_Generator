@@ -3,6 +3,17 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Header alignment from Excel (0.6.0 step 2)
+- Each header cell (top-left cell of a merge; mapping cells when there are no header rows) takes `alignment.horizontal`/`vertical` from the layout sheet → `HeaderCell.align`/`valign`, stored *as Excel shows it*. Excel defaults: *General*/None = left (header cells hold text), vertical None = bottom. `fill` → left, `centerContinuous` → center, `distributed` → justify; vertical `justify`/`distributed` → center (Word has no vertical justify).
+- Replaces the old rule (merged = centred, others = left, always vertically centred). A merge made without *Merge & Center* is now left-aligned, as in Excel. The automatic table (no layout) keeps left/centre. Body cells unchanged. `data/layout_example.xlsx` now centres its header cells (`tools/make_examples.py`).
+- **Gotcha – rotated text:** in Word the paragraph alignment runs along the turned line and the cell `vAlign` across it, so for rotated cells they are swapped (`docgen.word_alignment`). `tbRl` (down): Excel vertical top/bottom → jc left/right, Excel horizontal left/right → vAlign bottom/top. `btLr` (up): Excel vertical bottom/top → jc left/right, Excel horizontal left/right → vAlign top/bottom. Checked by rendering with LibreOffice; not yet checked in real Word.
+- *Check Word table…* sets `text-align`/`vertical-align` on each `th` from the Excel values (no swap needed: CSS places the rotated span the way Excel does).
+
+## 2026-11-29 – Email history rewrite (0.6.0 step 1)
+- At the user's request, every commit and annotated tag now uses `2204014+thuswm@users.noreply.github.com` instead of the private address. Done with `git filter-repo --mailmap` (installed in a throwaway venv, not a project dependency), then `main` and all tags were force-pushed. The address only appeared in author/committer/tagger fields, never in file contents or commit messages. The file tree is unchanged; all commit hashes changed (`main` d80b30f → 3d6799c).
+- The GitHub releases follow their tag names and still point at the new tags. Backup of the old history: `~/backups/dlg-before-email-rewrite-2026-11-29.bundle` (outside the repo).
+- Gotchas: filter-repo removes the `origin` remote (added back by hand) and resets the work tree, so uncommitted edits must be put aside first. Other clones (the user's Windows PC) must be cloned again or `git fetch && git reset --hard origin/main` plus `git fetch --tags --force`. GitHub may keep serving old commits by hash until it cleans up.
+
 ## 2026-11-24 – Release status
 - At the user's request `v0.4.0` was promoted to a full (Latest) GitHub release when `v0.5.0` was published as a pre-release, without a separate Windows check of 0.4.0 (its open checks stay in the backlog).
 

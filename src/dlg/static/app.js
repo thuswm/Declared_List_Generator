@@ -574,6 +574,9 @@ function renderLayoutCheck(layout) {
       } else {
         th.textContent = cell.text;
       }
+      // Same alignment as in Excel; CSS positions a rotated span the way Excel places rotated text.
+      th.style.textAlign = cell.align || 'left';
+      th.style.verticalAlign = cell.valign === 'center' ? 'middle' : (cell.valign || 'middle');
       if (cell.row_span > 1) th.rowSpan = cell.row_span;
       if (cell.col_span > 1) th.colSpan = cell.col_span;
       tr.append(th);
