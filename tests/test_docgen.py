@@ -288,3 +288,10 @@ def test_column_weights_follow_content() -> None:
     assert w_cat == len("Category")  # the header's longest word wins over the 1-char values
     assert MIN_WEIGHT <= w_id < w_name < w_desc
     assert column_weights(["X"], [Item(id="1", values={})]) == [MIN_WEIGHT]
+
+
+def test_windows_line_endings_give_one_line_break() -> None:
+    """A database value with \\r\\n becomes one line break in Word, not an empty line."""
+    items = [Item(id="1", values={"Part": "1", "Note": "line 1\r\nline 2\rline 3"})]
+    cell = build_document(EXAMPLE_TEMPLATE, ["Part", "Note"], items).tables[0].rows[1].cells[1]
+    assert cell.text == "line 1\nline 2\nline 3"

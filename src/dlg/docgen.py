@@ -364,7 +364,7 @@ def build_document(
     # Before the table exists, so item text that happens to contain a
     # placeholder is never substituted.
     for paragraph in _all_paragraphs(doc):
-        _replace_in_paragraph(paragraph, CONFIGURATION_PLACEHOLDER, _clean(configuration_name))
+        _replace_in_paragraph(paragraph, CONFIGURATION_PLACEHOLDER, clean_text(configuration_name))
 
     placeholder = _find_placeholder(doc)
     section = doc.sections[_section_index(doc, placeholder._p)]
@@ -575,16 +575,19 @@ def _text_width(section: Section) -> int:
     return int(section.page_width - section.left_margin - section.right_margin)
 
 
-def _clean(text: str) -> str:
-    """Strip characters that cannot be stored in a Word document.
+def clean_text(text: str) -> str:
+    """Prepare text for a Word document: drop characters XML cannot store, unify line endings.
+
+    python-docx turns both ``\r`` and ``\n`` into a line break, so a Windows
+    ``\r\n`` would otherwise become two (an empty line in the cell).
 
     Args:
         text: Raw cell text.
 
     Returns:
-        Text safe to write into XML.
+        Text safe to write into XML, with ``\n`` as the only line ending.
     """
-    return _CONTROL_CHARS.sub("", text)
+    return _CONTROL_CHARS.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _build_table(
@@ -621,7 +624,7 @@ def _build_table(
         row = table.add_row()
         _no_split(row)
         for cell, name in zip(row.cells, columns):
-            cell.text = "" if name is None else _clean(item.values.get(name, ""))
+            cell.text = "" if name is None else clean_text(item.values.get(name, ""))
 
     # Word honours per-cell widths but LibreOffice and others follow the column
     # grid, so set both, plus a fixed layout and total width, to render alike.
@@ -709,7 +712,7 @@ def _fill_header_cell(cell: _Cell, spec: HeaderCell) -> None:
         spec: Its layout: text (line breaks from Excel's Alt+Enter are kept),
             alignment and rotation (see :data:`TEXT_DIRECTIONS`).
     """
-    cell.text = _clean(spec.text)  # python-docx turns "\n" into a line break
+    cell.text = clean_text(spec.text)  # python-docx turns "\n" into a line break
     paragraph_align, cell_valign = word_alignment(spec)
     for paragraph in cell.paragraphs:
         paragraph.alignment = PARAGRAPH_ALIGN[paragraph_align]

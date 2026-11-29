@@ -31,6 +31,7 @@ from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.opener import OpenError, Opener, open_path
+from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
 from dlg.sessions import WINDOWS_RESERVED_NAMES, SessionError, SessionNotFoundError, SessionStore
 from dlg.sources.excel import ExcelItemSource, ItemSourceError
 
@@ -346,6 +347,60 @@ class DocumentOpenResponse(BaseModel):
     session_name: str = ""
     exported: str = ""
     version: str = ""
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReviewColumnInfo(BaseModel):
+    """A compared column in ``POST /api/review``.
+
+    Attributes:
+        key: Database column name (key into the row values).
+        header: Header text in the document.
+    """
+
+    key: str
+    header: str
+
+
+class ReviewRowInfo(BaseModel):
+    """One reviewed document row.
+
+    Attributes:
+        number: Row number in the table (1 = first item row).
+        id: Item ID.
+        status: ``ok``, ``different`` or ``unknown`` (ID not in the database).
+        duplicate: The ID appears in more than one row.
+        values: Document value per compared column.
+        database: Database value of each differing column.
+    """
+
+    number: int
+    id: str
+    status: str
+    duplicate: bool = False
+    values: dict[str, str]
+    database: dict[str, str] = Field(default_factory=dict)
+
+
+class ReviewResponse(BaseModel):
+    """Response of ``POST /api/review``: a document's table compared with the database.
+
+    Attributes:
+        path: The document's full path.
+        file_name: Its file name.
+        columns: Compared columns, in document order.
+        skipped: Headers of columns not compared (input, blank, unmatched).
+        rows: Reviewed rows, in document order.
+        counts: Rows per status (``ok``, ``different``, ``unknown``) plus ``duplicate``.
+        warnings: Problems met while reading the table.
+    """
+
+    path: str
+    file_name: str
+    columns: list[ReviewColumnInfo]
+    skipped: list[str]
+    rows: list[ReviewRowInfo]
+    counts: dict[str, int]
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -892,6 +947,28 @@ def create_app(
             configuration_name=info.configuration_name if info else "",
             session_name=info.session_name if info else "",
             exported=exported, version=info.version if info else "", warnings=doc.warnings,
+        )
+
+    @app.post("/api/review", response_model=ReviewResponse, dependencies=[Depends(require_local)])
+    def review(req: DocumentOpenRequest) -> ReviewResponse:
+        """Compare a declared list document's table with the item database (local only: reads a local file)."""
+        path = _checked_path(req.path, "Document")
+        table, layout = load_data()
+        try:
+            doc = read_document(path, table, layout)
+        except DocReadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        documents.add(path.resolve())
+        result = review_document(doc, table)
+        return ReviewResponse(
+            path=str(path), file_name=path.name,
+            columns=[ReviewColumnInfo(key=c.key, header=c.header) for c in result.columns],
+            skipped=result.skipped,
+            rows=[ReviewRowInfo(number=r.number, id=r.id, status=r.status, duplicate=r.duplicate,
+                                values=r.values, database=r.database) for r in result.rows],
+            counts={OK: result.count(OK), DIFFERENT: result.count(DIFFERENT), UNKNOWN: result.count(UNKNOWN),
+                    "duplicate": result.duplicates},
+            warnings=doc.warnings,
         )
 
     @app.post("/api/open", status_code=204, dependencies=[Depends(require_local)])

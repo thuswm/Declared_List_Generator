@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Review view (0.7.0 step 5)
+- `dlg/review.py` → `review_document(doc, table)`: per document row status `ok` / `different` / `unknown` (ID not in the database) plus a separate `duplicate` flag (set on **every** row of a repeated ID; such rows are still compared). Compared: mapped database columns except the ID; skipped: input (`*`), blank and unmatched columns (their headers are listed). Equality on `comparable()` = the export's `clean_text` + strip, so an unchanged item is never "different".
+- `POST /api/review {path}` (local only) → columns, skipped, rows (document values + database values of differing cells), counts. Read-only; the path is added to the session's `documents` so Open document/folder may use it.
+- GUI: *Review…* next to *Open document…* reviews the open document, else asks for a file. The dialog shows the problems by default ("Only rows with differences"); differing cells show `<del>document</del> → <ins>database</ins>`. Hint: with the reviewed document open, *Update* fixes it; else open it first.
+- **Bug fixed on the way:** the export wrote a Windows line ending (`\r\n`) in a database value as **two** line breaks (python-docx turns both `\r` and `\n` into `<w:br/>`), i.e. an empty line in the cell. `docgen._clean` → public `clean_text`, which also turns `\r\n`/`\r` into `\n`; the review uses the same function.
+
 ## 2026-11-29 – Update a document in place (0.7.0 step 4)
 - `docgen.update_declared_list(source, output, item_table, items, layout, font_size, info, backup_dir)` opens the document, finds DLG's table with `docread.find_items_table`, builds the new table in the **width of that table's section**, inserts it before the old one and removes the old one. Nothing else in the document is touched. Returns the backup path and the document's previous `DocumentInfo`. Font size 0 = the document's Normal size.
 - Backup only when writing back to the source: `shutil.copy2` to `<output folder>/backups/<stem> YYYY-MM-DD HHMMSS.docx` (no colons for Windows; ` (2)` within the same second). It is made **after** the new document is built and before saving, so a document without a table, or a failed backup, leaves the file unchanged. The save reuses the export's temp-file + `os.replace` (`_save`), so a document open in Word gives the usual 423 "close it first".

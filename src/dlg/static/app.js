@@ -6,7 +6,8 @@
  */
 import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
-  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
+  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
+  reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues,
 } from './logic.js';
 
@@ -61,6 +62,9 @@ const el = {
   openDoc: $('open-doc-btn'), openFolder: $('open-folder-btn'),
   current: $('current'), fileName: $('file-name'), fileNameReset: $('file-name-reset'), version: $('version'), exitBtn: $('exit-btn'), stopped: $('stopped'),
   save: $('save-btn'), saveTo: $('save-to-btn'), libraryBtn: $('library-btn'),
+  reviewBtn: $('review-btn'), reviewDialog: $('review-dialog'), reviewSummary: $('review-summary'),
+  reviewOnly: $('review-only'), reviewTable: $('review-table'), reviewHint: $('review-hint'),
+  reviewWarnings: $('review-warnings'), reviewError: $('review-error'), reviewClose: $('review-close'),
   docOpenBtn: $('doc-open-btn'), docRow: $('doc-row'), docName: $('doc-name'), docCloseBtn: $('doc-close-btn'), library: $('library-dialog'),
   libraryFolder: $('library-folder'), libraryChange: $('library-change'), librarySearch: $('library-search'),
   libraryCount: $('library-count'), libraryRows: $('library-rows'), libraryEmpty: $('library-empty'),
@@ -587,6 +591,108 @@ async function openDocument(path) {
   }
 }
 
+/** Last review result from the server (re-rendered when "Only rows with differences" changes). */
+let lastReview = null;
+
+/** Review the open document, or choose a document to review. */
+function startReview() {
+  if (state.document) {
+    reviewDocument(state.document.path);
+    return;
+  }
+  const output = state.savedSettings?.output_dir || '';
+  openBrowse({
+    title: 'Review a declared list document (.docx)',
+    files: true,
+    ext: '.docx',
+    start: output,
+    shortcuts: output ? [{ name: 'Output folder', path: output }] : [],
+    selectLabel: 'Review',
+    onChoose: (path) => reviewDocument(path),
+  });
+}
+
+/**
+ * Compare a document's table with the database and show the result.
+ * @param {string} path Full path of the .docx file.
+ */
+async function reviewDocument(path) {
+  lastReview = null;
+  el.reviewTable.replaceChildren();
+  el.reviewWarnings.replaceChildren();
+  el.reviewWarnings.hidden = true;
+  el.reviewError.hidden = true;
+  el.reviewHint.textContent = '';
+  el.reviewSummary.textContent = 'Reading…';
+  el.reviewDialog.showModal();
+  try {
+    lastReview = await sendJson('/api/review', 'POST', { path });
+    renderReview();
+  } catch (err) {
+    el.reviewSummary.textContent = '';
+    el.reviewError.textContent = err.message;
+    el.reviewError.hidden = false;
+  }
+}
+
+/** Draw the last review: summary, the rows (all or only problems), hint and warnings. */
+function renderReview() {
+  const review = lastReview;
+  if (!review) return;
+  el.reviewSummary.textContent = `${review.file_name} · ${reviewSummary(review.counts)}`;
+  el.reviewSummary.title = review.path;
+  const thead = document.createElement('thead');
+  const head = document.createElement('tr');
+  for (const text of ['Row', 'ID', 'Status', ...review.columns.map((c) => c.header)]) head.append(make('th', text));
+  thead.append(head);
+  const tbody = document.createElement('tbody');
+  const STATUS = { ok: 'OK', different: 'Different', unknown: 'Not in the database' };
+  for (const row of reviewRowsShown(review.rows, el.reviewOnly.checked)) {
+    const tr = document.createElement('tr');
+    if (row.status === 'unknown') tr.classList.add('review-unknown');
+    tr.append(make('td', String(row.number)), make('td', row.id));
+    tr.append(make('td', STATUS[row.status] + (row.duplicate ? ' · repeated ID' : ''), `review-status-${row.status}`));
+    for (const column of review.columns) {
+      const td = document.createElement('td');
+      const value = row.values[column.key] ?? '';
+      if (column.key in row.database) {
+        // Document value struck through, then the database value: what an update would write.
+        td.classList.add('review-diff');
+        td.title = 'Document → database';
+        td.append(make('del', value || '(empty)'), ' → ', make('ins', row.database[column.key] || '(empty)'));
+      } else {
+        td.textContent = value;
+      }
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  if (!tbody.children.length) {
+    const td = make('td', review.rows.length ? 'No rows with differences.' : 'The table has no item rows.', 'review-empty');
+    td.colSpan = 3 + review.columns.length;
+    const tr = document.createElement('tr');
+    tr.append(td);
+    tbody.append(tr);
+  }
+  el.reviewTable.replaceChildren(thead, tbody);
+  const problems = review.counts.different + review.counts.unknown;
+  const skipped = review.skipped.length ? ` Not compared: ${review.skipped.join(', ')} (typed or blank columns).` : '';
+  let fix = '';
+  if (problems && state.document?.path === review.path) {
+    fix = `Update ${review.file_name} rewrites the table from the database (typed values are kept; `
+      + 'IDs not in the database are left out).';
+  } else if (problems) {
+    fix = 'To fix the document: Open document…, then Update.';
+  } else if (!review.rows.length) {
+    fix = 'The table has no item rows.';
+  } else {
+    fix = 'The document matches the database.';
+  }
+  el.reviewHint.textContent = fix + skipped;
+  for (const warning of review.warnings) el.reviewWarnings.append(make('li', warning));
+  el.reviewWarnings.hidden = review.warnings.length === 0;
+}
+
 /** Stop working on the open document; the selection and values stay. */
 function closeDocument() {
   const name = state.document?.file_name;
@@ -894,6 +1000,9 @@ function bindLibraryEvents() {
   el.libraryBtn.addEventListener('click', openLibrary);
   el.docOpenBtn.addEventListener('click', chooseDocument);
   el.docCloseBtn.addEventListener('click', closeDocument);
+  el.reviewBtn.addEventListener('click', startReview);
+  el.reviewOnly.addEventListener('change', renderReview);
+  el.reviewClose.addEventListener('click', () => el.reviewDialog.close());
   el.libraryClose.addEventListener('click', () => el.library.close());
   el.libraryLoad.addEventListener('click', loadFromLibrary);
   el.libraryDelete.addEventListener('click', deleteFromLibrary);

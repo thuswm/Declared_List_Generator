@@ -181,6 +181,15 @@ browsing only work from the computer running the tool.
      field) writes the updated document to the output folder under the file
      name instead and leaves the opened document alone. Close the document in
      Word before updating it.
+   - **Review…** compares a document's table with the item database (the
+     open document, else one you choose; nothing is changed). The dialog
+     counts the rows that are OK, different, not in the database or listed
+     twice, and lists them (tick off *Only rows with differences* to see all).
+     A differing cell shows the document value struck through and the
+     database value after it. Only database columns are compared: typed (`*`)
+     and blank columns are skipped (named below the table). Values count as
+     equal when they differ only in leading/trailing spaces or line endings.
+     To fix a document: open it and **Update** it.
 3. Check the **File name** (suggested from the configuration name, else the
    session name; `.docx` is added) and click **Export Word document**. The
    file is written to the output folder (created if needed) and the full path

@@ -356,6 +356,30 @@ export function widthPercent(fraction) {
 }
 
 /**
+ * Summarise a document review in one line.
+ * @param {{ok:number,different:number,unknown:number,duplicate:number}} counts Rows per status.
+ * @returns {string} E.g. "12 rows: 10 OK · 1 different · 1 ID not in the database · 2 with a repeated ID".
+ */
+export function reviewSummary(counts) {
+  const total = counts.ok + counts.different + counts.unknown;
+  const parts = [`${counts.ok} OK`];
+  if (counts.different) parts.push(`${counts.different} different`);
+  if (counts.unknown) parts.push(`${counts.unknown} ID${counts.unknown === 1 ? '' : 's'} not in the database`);
+  if (counts.duplicate) parts.push(`${counts.duplicate} with a repeated ID`);
+  return `${total} row${total === 1 ? '' : 's'}: ${parts.join(' · ')}`;
+}
+
+/**
+ * Choose the review rows to show.
+ * @param {Array<{status:string,duplicate:boolean}>} rows Reviewed rows.
+ * @param {boolean} onlyProblems Show only rows that differ, are unknown or repeat an ID.
+ * @returns {Array} The rows to show, in document order.
+ */
+export function reviewRowsShown(rows, onlyProblems) {
+  return onlyProblems ? rows.filter((r) => r.status !== 'ok' || r.duplicate) : rows;
+}
+
+/**
  * Describe how the layout sheet's size compares with the Word table, for the Check Word table dialog.
  * @param {{excel_width_cm?:number|null,word_width_cm?:number|null,excel_font_size?:number|null,word_font_size?:number|null}} layout
  * @returns {string} E.g. "Excel ≈ 23.4 cm wide → Word 24.7 cm (×1.06) · header text: Excel 11 pt, Word 8 pt",
