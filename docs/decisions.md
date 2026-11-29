@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Reading a declared list document (0.7.0 step 2)
+- `dlg/docread.py` → `read_document(path, table, layout)` returns columns (header + item key or None), rows (number, ID, values per key) and warnings. Values are stripped cell text; line breaks (`<w:br/>`) come back as `\n`. python-docx `row.cells` gives one cell per grid column with merges resolved, so the bottom header row holds each column's label (a cell merged down repeats its text).
+- **Finding the table:** DLG caption first; else the first table whose header rows contain the ID column's **name or its header text in the current layout** (the example layout titles the ID column "No.", so searching for "ID" alone would miss 0.6.0 exports made with a layout). Header rows = leading rows with `w:tblHeader`; none marked → first row, warning.
+- **Column mapping order:** `DLG.columns` if it has as many entries as the table has columns → else by position if the normalised headers equal the current Word header → else by header text (current layout header first, then column names; case and all whitespace ignored). Unmatched, second match for the same key, and keys the database no longer has → ignored with a warning. No ID column → `DocReadError`.
+- Rows without an ID are skipped (counted in one warning); duplicate IDs are kept in `rows` (review needs them), listed in a warning and in `duplicate_ids`; `ids` gives each once.
+
 ## 2026-11-29 – Exported documents carry DLG information (0.7.0 step 1)
 - `dlg/docmeta.py`: custom document properties `DLG.version`, `.session_name`, `.configuration_name`, `.database` (file name), `.id_column`, `.layout` (source text), `.columns` (JSON list of the Word columns' item keys, `null` = blank column), `.exported` (`vt:filetime`, UTC). Written by hand into `docProps/custom.xml` (python-docx has no API; a loaded custom part is a generic `Part`, edited via `_blob`). Other custom properties of the template are kept; old `DLG.*` values are replaced; `pid`s renumbered from 2. Empty values are left out (Word never writes empty properties).
 - The items table gets `w:tblCaption` "Declared list (DLG)" (Word: Table Properties → Alt Text → Title), inserted in `CT_TblPr` order (after `tblLook`). Written on every export; the properties only when the export passes a `DocumentInfo` (the API always does). The export request has a new optional `session_name`.
