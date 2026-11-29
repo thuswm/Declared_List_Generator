@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Layout guide – Declared List Generator</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Reading page: narrower column and document spacing on top of the app's colours. */
+    /* display: block undoes the app's grid layout for <main>, which spaced every paragraph apart. */
+    .guide { display: block; max-width: 52rem; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+    .guide h1 { margin-bottom: .3rem; }
+    .guide h2 { margin: 1.8rem 0 .5rem; font-size: 1.15rem; }
+    .guide p, .guide li { max-width: 46rem; }
+    .guide li { margin: .25rem 0; }
+    .guide code { background: var(--selected); padding: 0 .25em; border-radius: 3px; }
+    .guide table { border-collapse: collapse; margin: .6rem 0; }
+    .guide th, .guide td { border: 1px solid var(--border); padding: .3rem .6rem; text-align: left; vertical-align: top; }
+    .guide th { background: var(--selected); }
+    .guide .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .tip { background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent);
+           border-radius: 6px; padding: .6rem .9rem; margin: .8rem 0; }
+    .wide { overflow-x: auto; }
+  </style>
+</head>
+<body>
+<main class="guide">
+  <h1>How the Excel layout maps to Word</h1>
+  <p class="muted">The layout sheet draws the Word table's header. This page explains what carries over to
+    Word, what is scaled and what is ignored. The rules of the sheet itself (mapping row, <code>\blank</code>,
+    <code>*</code> input columns) are in the README.</p>
+
+  <div class="tip"><strong>Tip: use the same font size in the layout sheet as in the Word table</strong>
+    (Settings → <em>Table font size</em>; empty = the template's size). Then a header that fits in Excel
+    fits the same way in Word, and you can judge the proportions in Excel. <em>Check Word table…</em> warns
+    when the two sizes differ and shows both widths in cm.</div>
+
+  <h2>Column widths: relative, scaled to the page</h2>
+  <p>The Word table always fills the <strong>usable page width</strong>: page width minus the left and right
+    margins of the template section that holds <code>{{DECLARED_LIST}}</code> (23.4 cm in the landscape
+    section of the example template). The Excel column widths only decide each column's <strong>share</strong> of it.</p>
+  <div class="wide">
+  <table>
+    <thead><tr><th>Column</th><th>Excel width</th><th>Share</th><th>Word width (23.4 cm page)</th></tr></thead>
+    <tbody>
+      <tr><td>No.</td><td class="num">10</td><td class="num">20 %</td><td class="num">4.7 cm</td></tr>
+      <tr><td>Designation</td><td class="num">30</td><td class="num">60 %</td><td class="num">14.0 cm</td></tr>
+      <tr><td>Serial number</td><td class="num">10</td><td class="num">20 %</td><td class="num">4.7 cm</td></tr>
+      <tr><th>Total</th><th class="num">50</th><th class="num">100 %</th><th class="num">23.4 cm</th></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Making every Excel column twice as wide changes nothing in Word. The table is scaled as a whole:
+    in this example it is about 9.3 cm wide in Excel and 23.4 cm in Word, so <strong>×2.5</strong>.
+    <em>Check Word table…</em> shows this scale and each column's share.</p>
+  <p>To make Excel look like Word, make the Excel table about as wide as the Word table (scale close to
+    ×1.0) <em>and</em> use the same font size. Excel's cm figure assumes its default font (Calibri 11),
+    so treat it as an approximation.</p>
+
+  <h2>Row heights</h2>
+  <ul>
+    <li><strong>Rows with horizontal text:</strong> the Excel row height is <em>not</em> used. Word makes each
+      row as tall as its text needs. Text wraps at the column width, so a narrower column or a larger font
+      gives more lines.</li>
+    <li><strong>Rows with rotated text</strong> (±90°): the Excel row height is used if the sheet stores one
+      (drag the row border in Excel). Otherwise the height is estimated from the longest line of rotated text
+      and the font size, on the generous side. It is a <em>minimum</em>: Word still grows the row if other text
+      needs more.</li>
+    <li>Data rows always fit their content.</li>
+  </ul>
+
+  <h2>What carries over</h2>
+  <div class="wide">
+  <table>
+    <thead><tr><th>In the layout sheet</th><th>In Word</th></tr></thead>
+    <tbody>
+      <tr><td>Header text, Alt+Enter line breaks</td><td>Same text and line breaks, bold</td></tr>
+      <tr><td>Merged cells (across and down)</td><td>Merged cells</td></tr>
+      <tr><td>Horizontal alignment (left, centre, right, justify; <em>General</em> = left)</td>
+          <td>Same alignment</td></tr>
+      <tr><td>Vertical alignment (top, centre, bottom; Excel's default is bottom)</td><td>Same alignment</td></tr>
+      <tr><td>Text rotated +90° or −90° (Format Cells → Alignment → Orientation)</td>
+          <td>Rotated the same way, placed in the cell as Excel shows it. Other angles: horizontal, with a warning</td></tr>
+      <tr><td>Column widths</td><td>Relative widths (see above)</td></tr>
+      <tr><td>Row height of rows with rotated text</td><td>Minimum row height</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>A merged cell takes the format of its top-left cell. <strong>Merge &amp; Center</strong> gives a centred
+    title. Merging without it leaves the text on the left in Excel, and in Word.</p>
+
+  <h2>What is ignored</h2>
+  <ul>
+    <li>Fonts, font sizes, colours and bold/italic: the header is bold in the table's font and size
+      (Settings → <em>Table font size</em>, else the template's).</li>
+    <li>Fill colours: the header is always light grey.</li>
+    <li>Borders: Word draws all cell borders.</li>
+    <li>Row heights of rows without rotated text, and anything outside the table's columns or below the mapping row.</li>
+    <li>The mapping row itself: it is not printed.</li>
+  </ul>
+
+  <h2>Working on a layout</h2>
+  <ol>
+    <li>Open the layout from Settings (<em>Open</em> next to <em>Table layout</em>) and edit it in Excel.</li>
+    <li>Save in Excel. The tool reads the sheet fresh every time, so there is no need to restart it.</li>
+    <li>Click <em>Check Word table…</em>: header, alignment, rotation, widths in % and cm, and warnings.</li>
+    <li>Export and look at the real document in Word.</li>
+  </ol>
+</main>
+</body>
+</html>

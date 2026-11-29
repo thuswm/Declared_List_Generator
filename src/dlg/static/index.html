@@ -186,12 +186,14 @@
   <dialog id="layout-dialog" class="library-dialog" aria-labelledby="layout-title">
     <h2 id="layout-title">Word table</h2>
     <p id="layout-source" class="muted small"></p>
+    <p id="layout-scale" class="muted small" title="Column widths count relative to each other: the Word table always fills the page width. With the same width and font size, Excel shows the header as Word will."></p>
     <div class="layout-wrap">
       <table id="layout-table" class="layout-table"></table>
     </div>
     <p class="muted small">Column widths are shown in proportion. The last row shows where each column's data comes
       from: <span class="layout-input">input *</span> = typed in the tool,
-      <span class="layout-blank">(blank)</span> = left empty in Word.</p>
+      <span class="layout-blank">(blank)</span> = left empty in Word.
+      <a href="layout-guide.html" target="_blank" rel="noopener">How the Excel layout maps to Word</a></p>
     <ul id="layout-warnings" class="layout-warnings" hidden></ul>
     <p id="layout-error" class="browse-error" role="alert" hidden></p>
     <div class="row browse-actions">

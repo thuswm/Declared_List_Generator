@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  chooseFilter, currentLabel, idColumnChoices, widthPercent, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
+  chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
 } from '../../src/dlg/static/logic.js';
 
@@ -258,4 +258,13 @@ test('widthPercent: rounds, keeps slivers visible', () => {
   assert.equal(widthPercent(0.004), '<1%');
   assert.equal(widthPercent(0), '0%');
   assert.equal(widthPercent(1), '100%');
+});
+
+test('layoutScaleText: widths with scale factor and font sizes, parts left out when unknown', () => {
+  assert.equal(
+    layoutScaleText({ excel_width_cm: 20, word_width_cm: 25, excel_font_size: 11, word_font_size: 8 }),
+    'Excel ≈ 20.0 cm wide → Word 25.0 cm (×1.25) · header text: Excel 11 pt, Word 8 pt');
+  assert.equal(layoutScaleText({ excel_width_cm: null, word_width_cm: 24.7, word_font_size: 10.5 }),
+    'Word table 24.7 cm wide · text 10.5 pt');
+  assert.equal(layoutScaleText({}), '');
 });

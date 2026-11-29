@@ -6,7 +6,7 @@
  */
 import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
-  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutWarningText, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
+  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues,
 } from './logic.js';
 
@@ -61,6 +61,7 @@ const el = {
   libraryCount: $('library-count'), libraryRows: $('library-rows'), libraryEmpty: $('library-empty'),
   libraryError: $('library-error'), librarySkipped: $('library-skipped'), libraryChoice: $('library-choice'),
   layoutBtn: $('layout-btn'), layoutDialog: $('layout-dialog'), layoutSource: $('layout-source'),
+  layoutScale: $('layout-scale'),
   layoutTable: $('layout-table'), layoutWarnings: $('layout-warnings'), layoutError: $('layout-error'),
   layoutClose: $('layout-close'),
   libraryDelete: $('library-delete'), libraryClose: $('library-close'), libraryLoad: $('library-load'),
@@ -537,6 +538,7 @@ async function openLayoutCheck() {
   el.layoutWarnings.hidden = true;
   el.layoutError.hidden = true;
   el.layoutSource.textContent = 'Loading…';
+  el.layoutScale.textContent = '';
   el.layoutDialog.showModal();
   try {
     renderLayoutCheck(await api('/api/layout'));
@@ -555,6 +557,7 @@ function renderLayoutCheck(layout) {
   el.layoutSource.textContent = layout.source
     ? `From ${layout.source} · ${layout.columns.length} columns · ${layout.header_rows} header row(s)`
     : `Automatic table · ${layout.columns.length} columns (widths follow the content of the selected items)`;
+  el.layoutScale.textContent = layoutScaleText(layout);
   const colgroup = document.createElement('colgroup');
   for (const w of layout.widths) {
     const col = document.createElement('col');

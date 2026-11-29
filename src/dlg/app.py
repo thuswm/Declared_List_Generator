@@ -20,6 +20,7 @@ from dlg import get_version
 from dlg.config import Config, ConfigError, empty_input_text_problem, font_size_problem, save_config
 from dlg.docgen import (
     DocgenError, OutputLockedError, check_template, column_weights, fill_empty_inputs, generate_declared_list,
+    table_page,
 )
 from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
@@ -215,7 +216,13 @@ class LayoutResponse(BaseModel):
         columns: Word table columns, in order.
         cells: Header cells covering the ``header_rows`` x ``len(columns)`` grid.
         widths: Relative column widths as fractions of the table width (sum 1).
-        warnings: Layout problems that do not stop the export.
+        warnings: Layout problems that do not stop the export (plus, in
+            this response only, a hint when the font sizes differ).
+        excel_width_cm: Approximate table width in the layout sheet (None
+            for the automatic table).
+        word_width_cm: Table width in Word (None if the template cannot be read).
+        excel_font_size: Header font size in the layout sheet, pt.
+        word_font_size: Font size of the Word table, pt.
     """
 
     source: str
@@ -224,6 +231,10 @@ class LayoutResponse(BaseModel):
     cells: list[HeaderCellInfo]
     widths: list[float]
     warnings: list[str] = Field(default_factory=list)
+    excel_width_cm: float | None = None
+    word_width_cm: float | None = None
+    excel_font_size: float | None = None
+    word_font_size: float | None = None
 
 
 class SessionSummary(BaseModel):
@@ -541,7 +552,19 @@ def create_app(
             columns = [LayoutColumnInfo(label=c.label, user_input=c.user_input, blank=c.blank)
                        for c in layout.columns]
             cells, weights = layout.cells, layout.widths
-            header_rows, source, warnings = layout.header_rows, layout.source, layout.warnings
+            header_rows, source, warnings = layout.header_rows, layout.source, list(layout.warnings)
+        try:
+            word_width, word_font = table_page(cfg.template_file, cfg.table_font_size)
+        except DocgenError:
+            word_width = word_font = None  # the export reports template problems itself
+        excel_font = layout.header_font_size if layout else None
+        if excel_font and word_font and abs(excel_font - word_font) >= 0.5:
+            # Only a hint for this dialog, so it is not added to the layout's own warnings.
+            warnings.append(
+                f"Header text in the layout sheet is {excel_font:g} pt, but the Word table uses "
+                f"{word_font:g} pt, so text that fits in Excel may wrap differently in Word. "
+                f"Set the layout's header font to {word_font:g} pt to judge the proportions."
+            )
         total = sum(weights) or 1.0
         return LayoutResponse(
             source=source, header_rows=header_rows, columns=columns,
@@ -549,6 +572,9 @@ def create_app(
                                   rotation=c.rotation, align=c.align, valign=c.valign)
                    for c in cells],
             widths=[round(w / total, 4) for w in weights], warnings=warnings,
+            excel_width_cm=round(layout.excel_width_cm, 1) if layout else None,
+            word_width_cm=None if word_width is None else round(word_width, 1),
+            excel_font_size=excel_font, word_font_size=word_font,
         )
 
     @app.get("/api/sessions", response_model=list[SessionSummary])

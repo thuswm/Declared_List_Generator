@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Layout guide and scale info (0.6.0 step 3)
+- The guide is **`src/dlg/static/layout-guide.html`**, not `docs/layout-guide.md` as planned: the dialog's link must work offline from the running app, which only serves `static/` (packaged via `package-data`), and there is no Markdown renderer in the stdlib/allowed deps. README links to the file. It covers width scaling (worked example with the example template's 23.4 cm), row heights, what carries over and what is ignored. The sheet rules themselves stay in the README.
+- *Check Word table…* shows a scale line: Excel table width in cm (`layout.excel_width_cm`: width units × 7 px ÷ 96 dpi, which assumes Excel's default Calibri 11, so it is shown as "≈"), Word width (`docgen.table_page`: usable width of the placeholder's section) with the factor, and both font sizes. Excel header font size = the **most common** `font.sz` of header cells with text (None → 11).
+- Font hint: header font size ≠ Word table font size (±0.5 pt) → a hint in the `/api/layout` warnings **only** (not in `layout.warnings`, so no ⚠ on the main page; it is advice, not a layout problem). Template unreadable → Word width/font None, no hint (export reports the template error).
+- Gotcha: `main` in style.css is a grid with gaps; the guide page reuses style.css and needs `display: block`.
+
 ## 2026-11-29 – Header alignment from Excel (0.6.0 step 2)
 - Each header cell (top-left cell of a merge; mapping cells when there are no header rows) takes `alignment.horizontal`/`vertical` from the layout sheet → `HeaderCell.align`/`valign`, stored *as Excel shows it*. Excel defaults: *General*/None = left (header cells hold text), vertical None = bottom. `fill` → left, `centerContinuous` → center, `distributed` → justify; vertical `justify`/`distributed` → center (Word has no vertical justify).
 - Replaces the old rule (merged = centred, others = left, always vertically centred). A merge made without *Merge & Center* is now left-aligned, as in Excel. The automatic table (no layout) keeps left/centre. Body cells unchanged. `data/layout_example.xlsx` now centres its header cells (`tools/make_examples.py`).

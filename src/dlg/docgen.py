@@ -321,6 +321,24 @@ def _replace_in_paragraph(paragraph: Paragraph, old: str, new: str) -> None:
             run.text = ""
 
 
+def table_page(template_path: str | Path, font_size: float = 0) -> tuple[float, float]:
+    """Return the width and font size the Word table will get from the template.
+
+    Args:
+        template_path: Word template with the placeholder.
+        font_size: The *Table font size* setting (0 = the template's size).
+
+    Returns:
+        ``(usable width of the placeholder's section in cm, font size in pt)``.
+
+    Raises:
+        DocgenError: If the template cannot be read or has no placeholder.
+    """
+    doc = _open_template(template_path)
+    section = doc.sections[_section_index(doc, _find_placeholder(doc)._p)]
+    return Emu(_text_width(section)).cm, font_size or _template_font_size(doc)
+
+
 def check_template(template_path: str | Path) -> None:
     """Check that a file can be used as the Word template.
 

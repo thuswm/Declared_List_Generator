@@ -127,3 +127,57 @@ def test_layout_endpoint_reports_alignment(tmp_path: Path) -> None:
                  output_dir=tmp_path, table_layout_file=layout)
     cells = TestClient(create_app(cfg)).get("/api/layout").json()["cells"]
     assert [(c["align"], c["valign"]) for c in cells] == [("left", "bottom"), ("center", "top")]
+
+
+def _layout_response(tmp_path: Path, layout: Path, font_size: float, template: Path = TEMPLATE) -> dict:
+    """GET /api/layout for a layout file and table font size."""
+    from fastapi.testclient import TestClient
+
+    from dlg.app import create_app
+    from dlg.config import Config
+
+    cfg = Config(items_file=ROOT / "data" / "items.xlsx", template_file=template, sessions_dir=tmp_path / "s",
+                 output_dir=tmp_path, table_layout_file=layout, table_font_size=font_size)
+    return TestClient(create_app(cfg)).get("/api/layout").json()
+
+
+def test_header_font_size_is_the_most_common(tmp_path: Path) -> None:
+    """One odd-sized cell does not decide the layout's header font size."""
+    from openpyxl.styles import Font
+
+    path = tmp_path / "l.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Word layout"
+    ws.append(["No.", "Designation", "Note"])
+    ws.append(["ID", "Name", "Volt"])
+    for ref, size in (("A1", 8), ("B1", 8), ("C1", 14)):
+        ws[ref].font = Font(sz=size)
+    wb.save(path)
+    assert load_layout(path, "Word layout", required=True).header_font_size == 8.0
+
+
+def test_layout_endpoint_reports_sizes_and_font_hint(tmp_path: Path) -> None:
+    """Widths in cm and font sizes are reported; differing font sizes add a hint."""
+    layout = make_layout(tmp_path / "l.xlsx", [["No.", "Designation"], ["ID", "Name"]], {})
+    body = _layout_response(tmp_path, layout, font_size=8)
+    # Two default-width columns (8.43 units of 7 px at 96 dpi).
+    assert body["excel_width_cm"] == round(2 * 8.43 * 7 / 96 * 2.54, 1)
+    assert body["word_width_cm"] > 20  # landscape A4 section minus margins
+    assert (body["excel_font_size"], body["word_font_size"]) == (11.0, 8.0)
+    [hint] = body["warnings"]
+    assert "11 pt" in hint and "8 pt" in hint
+
+
+def test_no_font_hint_when_sizes_match(tmp_path: Path) -> None:
+    """Same font size in Excel and Word: no hint."""
+    layout = make_layout(tmp_path / "l.xlsx", [["No.", "Designation"], ["ID", "Name"]], {})
+    assert _layout_response(tmp_path, layout, font_size=11)["warnings"] == []
+
+
+def test_unreadable_template_leaves_word_size_unknown(tmp_path: Path) -> None:
+    """The dialog still works when the template is missing; Word width/font are None."""
+    layout = make_layout(tmp_path / "l.xlsx", [["No.", "Designation"], ["ID", "Name"]], {})
+    body = _layout_response(tmp_path, layout, font_size=8, template=tmp_path / "missing.docx")
+    assert body["word_width_cm"] is None and body["word_font_size"] is None
+    assert body["warnings"] == []

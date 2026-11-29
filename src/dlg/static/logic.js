@@ -354,3 +354,24 @@ export function widthPercent(fraction) {
   const pct = Math.round((fraction || 0) * 100);
   return pct === 0 && fraction > 0 ? '<1%' : `${pct}%`;
 }
+
+/**
+ * Describe how the layout sheet's size compares with the Word table, for the Check Word table dialog.
+ * @param {{excel_width_cm?:number|null,word_width_cm?:number|null,excel_font_size?:number|null,word_font_size?:number|null}} layout
+ * @returns {string} E.g. "Excel ≈ 23.4 cm wide → Word 24.7 cm (×1.06) · header text: Excel 11 pt, Word 8 pt",
+ *   or '' when nothing is known (automatic table and an unreadable template).
+ */
+export function layoutScaleText(layout) {
+  const parts = [];
+  const excel = layout.excel_width_cm;
+  const word = layout.word_width_cm;
+  if (excel && word) parts.push(`Excel ≈ ${excel.toFixed(1)} cm wide → Word ${word.toFixed(1)} cm (×${(word / excel).toFixed(2)})`);
+  else if (word) parts.push(`Word table ${word.toFixed(1)} cm wide`);
+  const pt = (size) => `${Number(size.toFixed(1))} pt`;
+  if (layout.excel_font_size && layout.word_font_size) {
+    parts.push(`header text: Excel ${pt(layout.excel_font_size)}, Word ${pt(layout.word_font_size)}`);
+  } else if (layout.word_font_size) {
+    parts.push(`text ${pt(layout.word_font_size)}`);
+  }
+  return parts.join(' · ');
+}
