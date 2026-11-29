@@ -3,6 +3,13 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Flat OPC conversion (0.8.0 step 2)
+- `dlg/flatopc.py`: `docx_to_flat` / `flat_to_docx`, `document_from_flat` / `document_to_flat` (python-docx documents) and `table_to_flat(table)`, a minimal package (`/_rels/.rels` + `/word/document.xml` with the table and a closing empty paragraph) for Word's `Range.InsertXML`. DLG tables carry all formatting inline, so no styles part is needed.
+- **lxml, not ElementTree:** prefixes must stay as they are, because `mc:Ignorable="w14 wp14"` names prefixes inside an attribute value. For the same reason `cleanup_namespaces` is not used: taking a part out of the package only removes the one inherited `xmlns:pkg` declaration from the part's root tag (it also kept a redundant default namespace in `customXml/item1.xml` that cleanup dropped).
+- XML parts (`…/xml`, `…+xml`) go inline in `pkg:xmlData`; others in base64 `pkg:binaryData` (`pkg:compression="store"`); `b64decode` skips Word's line breaks. `[Content_Types].xml` is not a part in flat OPC: rebuilt with one `Override` per part (always valid, no guessing by extension). `huge_tree` parser for large documents.
+- Gotcha: `posixpath.splitext("/_rels/.rels")` gives no extension (dot file), so the extension is taken after the last dot of the base name.
+- Tested: template round trip (every XML part equal in canonical form, the JPEG thumbnail byte-identical), a DLG export read through flat OPC (table, caption, `DLG.*` info), a hand-written Word-style flat OPC (padding, wrapped base64). Not yet tested against real Word output (step 3: does `Document.WordOpenXML` include `docProps/custom.xml`?).
+
 ## 2026-11-29 – Document backend layer (0.8.0 step 1)
 - New `dlg/docsource.py`: a `DocumentSource` protocol (`kind`, `name`, `location`, `open() -> python-docx Document`, `write(doc) -> backup or ''`) and `FileSource(path, backup_dir)`, which holds today's file behaviour (checks + open; backup first, then the safe temp-file save). A Word source (step 3) will implement the same protocol.
 - `docread.read_document(source, …)` takes a source (a path still works and becomes a `FileSource`); `DeclaredListDocument` has `name` + `location` instead of `path`. `docgen.update_declared_list` is replaced by the in-memory `replace_items_table(doc, …)`; `save_document` / `backup_file` are now public for the file backend. The export: `source.open()` → `replace_items_table` → `source.write(doc)` (in place) or `save_document(doc, target)` (save as new).
