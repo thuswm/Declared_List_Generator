@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Exported documents carry DLG information (0.7.0 step 1)
+- `dlg/docmeta.py`: custom document properties `DLG.version`, `.session_name`, `.configuration_name`, `.database` (file name), `.id_column`, `.layout` (source text), `.columns` (JSON list of the Word columns' item keys, `null` = blank column), `.exported` (`vt:filetime`, UTC). Written by hand into `docProps/custom.xml` (python-docx has no API; a loaded custom part is a generic `Part`, edited via `_blob`). Other custom properties of the template are kept; old `DLG.*` values are replaced; `pid`s renumbered from 2. Empty values are left out (Word never writes empty properties).
+- The items table gets `w:tblCaption` "Declared list (DLG)" (Word: Table Properties → Alt Text → Title), inserted in `CT_TblPr` order (after `tblLook`). Written on every export; the properties only when the export passes a `DocumentInfo` (the API always does). The export request has a new optional `session_name`.
+- Why `columns` is stored: it maps document columns to item keys even when the layout has changed since; step 2 treats it as a hint and falls back to header text if it is missing or unreadable.
+- Gotchas: LibreOffice keeps the custom properties on a round trip but **drops `tblCaption`** → the reader must also find the table by its ID column. Word's dialog limits property text to 255 characters; whether Word keeps a longer `DLG.columns` when it saves is not yet checked (fallback covers it) → open check in real Word.
+
 ## 2026-11-29 – Database age check (0.6.0 step 4)
 - User's choice: warn, don't block. Setting `max_database_age_days` (int, default 3, 0 = off, max 3650; TOML must be an integer, `true`/`"3"`/`2.5` refused). Age = the file's **last-modified time** (`dlg/freshness.py`, local naive datetimes on both sides). Warn when the age is *more than* the limit; the message shows the date and whole days ("5 days ago (limit 3 days)").
 - Shown in `GET /api/items` (`database_modified`, `database_warning`) → a separate, persistent banner (`#db-age`), not the status bar, which later messages overwrite. The export response repeats it, and it is checked fresh on every load/export, so a page left open still warns at export. `GET /api/headers` also returns `modified`, so Settings shows the date of the file in the *Item database* field (also before saving). A changed limit reloads the items so the banner updates.

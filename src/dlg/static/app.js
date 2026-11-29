@@ -882,6 +882,7 @@ async function exportDocument() {
     user_values: state.userValues,
     file_name: el.fileName.value.trim(),
     configuration_name: el.configName.value.trim(),
+    session_name: el.sessionName.value.trim(),
     overwrite: false,
   };
   try {

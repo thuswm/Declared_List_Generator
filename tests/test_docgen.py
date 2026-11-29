@@ -264,12 +264,12 @@ def test_template_file_not_modified(tmp_path: Path) -> None:
 
 def test_table_properties_follow_schema_order() -> None:
     """``w:tblPr`` children are in OOXML schema order (Word is strict about it)."""
-    order = ["tblStyle", "tblW", "jc", "tblBorders", "shd", "tblLayout", "tblLook"]
+    order = ["tblStyle", "tblW", "jc", "tblBorders", "shd", "tblLayout", "tblLook", "tblCaption"]
     tbl_pr = build_document(EXAMPLE_TEMPLATE, COLUMNS, _items(1)).tables[0]._tbl.tblPr
     names = [child.tag.split("}")[1] for child in tbl_pr]
     positions = [order.index(n) for n in names]
     assert positions == sorted(positions), names
-    assert "tblBorders" in names and "tblW" in names
+    assert "tblBorders" in names and "tblW" in names and names[-1] == "tblCaption"
 
 
 def test_any_columns_and_missing_values() -> None:

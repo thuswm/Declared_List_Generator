@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from docx import Document
@@ -27,6 +28,7 @@ from docx.shared import Emu, Pt
 from docx.table import Table, _Cell, _Row
 from docx.text.paragraph import Paragraph
 
+from dlg.docmeta import DocumentInfo, mark_table, write_info
 from dlg.layout import HeaderCell, TableLayout
 from dlg.models import Item
 
@@ -162,6 +164,7 @@ def generate_declared_list(
     configuration_name: str = "",
     layout: TableLayout | None = None,
     font_size: float = 0,
+    info: DocumentInfo | None = None,
 ) -> Path:
     """Create a declared list document and save it to disk.
 
@@ -177,6 +180,8 @@ def generate_declared_list(
         layout: Multi-level header and column order from the layout sheet;
             None for the automatic one-row header over ``columns``.
         font_size: Font size (pt) for the whole table; 0 keeps the template's.
+        info: What to record in the document's custom properties (see
+            :mod:`dlg.docmeta`); None records nothing.
 
     Returns:
         The output path.
@@ -187,7 +192,7 @@ def generate_declared_list(
         DocgenError: If the template is missing/invalid, has no placeholder,
             no items were given, or the file cannot be written.
     """
-    doc = build_document(template_path, columns, items, configuration_name, layout, font_size)
+    doc = build_document(template_path, columns, items, configuration_name, layout, font_size, info)
     out = Path(output_path)
     tmp = out.with_name(f"~{out.stem}.tmp.docx")
     try:
@@ -212,6 +217,7 @@ def build_document(
     configuration_name: str = "",
     layout: TableLayout | None = None,
     font_size: float = 0,
+    info: DocumentInfo | None = None,
 ) -> DocumentType:
     """Load the template, fill in text placeholders and insert the items table.
 
@@ -223,6 +229,8 @@ def build_document(
         layout: Header and column order from the layout sheet (``columns``
             is then ignored); None for the automatic table.
         font_size: Font size (pt) for the whole table; 0 keeps the template's.
+        info: What to record in the document's custom properties; its
+            ``columns`` default to the Word columns. None records nothing.
 
     Returns:
         The populated document (not yet saved).
@@ -246,6 +254,11 @@ def build_document(
     placeholder = _find_placeholder(doc)
     section = doc.sections[_section_index(doc, placeholder._p)]
     table = _build_table(doc, items, keys, _text_width(section), layout)
+    mark_table(table)  # lets DLG find its table again when the document is opened later
+    if info is not None:
+        if info.columns is None:
+            info = replace(info, columns=list(keys))
+        write_info(doc, info)
     if font_size:
         _set_font_size(table, font_size)
     if layout is not None:

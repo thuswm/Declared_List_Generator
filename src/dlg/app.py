@@ -24,6 +24,7 @@ from dlg.docgen import (
     DocgenError, OutputLockedError, check_template, column_weights, fill_empty_inputs, generate_declared_list,
     table_page,
 )
+from dlg.docmeta import DocumentInfo
 from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
@@ -370,6 +371,7 @@ class ExportRequest(BaseModel):
             per item ID and column name.
         file_name: Name of the Word file in the output folder (``.docx`` optional).
         configuration_name: Text for ``{{CONFIGURATION_NAME}}`` in the template.
+        session_name: Session name, recorded in the document's properties.
         overwrite: Replace an existing file of that name (otherwise 409).
     """
 
@@ -377,6 +379,7 @@ class ExportRequest(BaseModel):
     user_values: dict[str, dict[str, str]] = Field(default_factory=dict)
     file_name: str = Field(default="declared_list", max_length=200)
     configuration_name: str = Field(default="", max_length=500)
+    session_name: str = Field(default="", max_length=200)
     overwrite: bool = False
 
 
@@ -750,10 +753,15 @@ def create_app(
         filled, counts = fill_empty_inputs(items, inputs, cfg.empty_input_text)
         if cfg.mark_empty_inputs:
             items = filled
+        info = DocumentInfo(
+            version=app.version, session_name=req.session_name.strip(),
+            configuration_name=req.configuration_name.strip(), database=cfg.items_file.name,
+            id_column=table.id_column, layout=layout.source if layout else "",
+        )
         try:
             generate_declared_list(
                 cfg.template_file, table.column_names, items, target, req.configuration_name.strip(), layout,
-                cfg.table_font_size,
+                cfg.table_font_size, info,
             )
         except OutputLockedError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
