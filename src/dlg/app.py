@@ -25,6 +25,7 @@ from dlg.docgen import (
     table_page,
 )
 from dlg.docmeta import DocumentInfo
+from dlg.docread import DocReadError, read_document
 from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
@@ -307,6 +308,45 @@ class LibraryResponse(BaseModel):
     folder: str
     sessions: list[LibraryEntry]
     skipped: list[SkippedFile]
+
+
+class DocumentOpenRequest(BaseModel):
+    """Body of ``POST /api/document/open``.
+
+    Attributes:
+        path: Full path of a declared list document (.docx) on this computer.
+    """
+
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class DocumentOpenResponse(BaseModel):
+    """A declared list document read back into a selection (``POST /api/document/open``).
+
+    Attributes:
+        path: The document's full path.
+        file_name: Its file name.
+        selected_ids: IDs in the document's table that the database has, in document order.
+        unknown_ids: IDs in the table that the database no longer has.
+        user_values: Values of input (``*``) columns per item ID; cells holding
+            the *empty input* text (e.g. ``TBD``) count as empty and are left out.
+        configuration_name: Configuration name recorded at export ('' if unknown).
+        session_name: Session name recorded at export ('' if unknown).
+        exported: Export time recorded in the document, ``YYYY-MM-DD HH:MM`` local ('' if unknown).
+        version: DLG version that exported it ('' if unknown, e.g. before 0.7.0).
+        warnings: Problems met while reading the table.
+    """
+
+    path: str
+    file_name: str
+    selected_ids: list[str]
+    unknown_ids: list[str]
+    user_values: dict[str, dict[str, str]]
+    configuration_name: str = ""
+    session_name: str = ""
+    exported: str = ""
+    version: str = ""
+    warnings: list[str] = Field(default_factory=list)
 
 
 class OpenRequest(BaseModel):
@@ -772,6 +812,42 @@ def create_app(
             empty_inputs={k: n for k, n in counts.items() if n},
             empty_input_text=cfg.empty_input_text if cfg.mark_empty_inputs else "",
             database_warning=database_age()[1],
+        )
+
+    @app.post("/api/document/open", response_model=DocumentOpenResponse, dependencies=[Depends(require_local)])
+    def open_declared_list(req: DocumentOpenRequest) -> DocumentOpenResponse:
+        """Read a declared list document back into a selection, typed values and configuration name.
+
+        Local only: the path names any file on this computer.
+        """
+        path = _checked_path(req.path, "Document")
+        table, layout = load_data()
+        try:
+            doc = read_document(path, table, layout)
+        except DocReadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        known = {item.id for item in table.items}
+        inputs = [c.name for c in table.columns if c.user_input]
+        # The empty-input text was written by DLG, not typed, so it must not come back as a value.
+        placeholder = cfg.empty_input_text.strip()
+        user_values: dict[str, dict[str, str]] = {}
+        for row in doc.rows:
+            if row.id not in known or row.id in user_values:
+                continue  # unknown IDs cannot be selected; for duplicates the first row counts
+            values = {k: row.values[k] for k in inputs if row.values.get(k, "") not in ("", placeholder)}
+            if values:
+                user_values[row.id] = values
+        info = doc.info
+        exported = ""
+        if info is not None and info.exported is not None:
+            exported = info.exported.astimezone().strftime(DATE_FORMAT)
+        return DocumentOpenResponse(
+            path=str(path), file_name=path.name,
+            selected_ids=[i for i in doc.ids if i in known], unknown_ids=[i for i in doc.ids if i not in known],
+            user_values=user_values,
+            configuration_name=info.configuration_name if info else "",
+            session_name=info.session_name if info else "",
+            exported=exported, version=info.version if info else "", warnings=doc.warnings,
         )
 
     @app.post("/api/open", status_code=204, dependencies=[Depends(require_local)])

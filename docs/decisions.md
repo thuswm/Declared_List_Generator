@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Open document in the GUI (0.7.0 step 3)
+- `POST /api/document/open {path}` (local only, like settings: it reads any local file) → selected IDs (known, document order), unknown IDs, input-column values, recorded configuration/session name, export time (local `YYYY-MM-DD HH:MM`) and version, reader warnings. A cell equal to the `empty_input_text` (e.g. `TBD`) counts as empty, **whatever** `mark_empty_inputs` is now: DLG wrote it, the user did not type it. Duplicate IDs: the first row's values count.
+- The server stays stateless: the browser keeps `state.document` (path, name, export info) and shows the "Editing: <file>" row; step 4 will send the path with the export.
+- The recorded session name only fills the **field**; `state.sessionName` stays '' so a plain Save asks before replacing a session of that name (otherwise it would silently overwrite it as "its own" session). The file name field takes the document's name (marked as edited). Opening asks first if the selection has unsaved changes; the browse dialog starts in the output folder (shortcut offered).
+
 ## 2026-11-29 – Reading a declared list document (0.7.0 step 2)
 - `dlg/docread.py` → `read_document(path, table, layout)` returns columns (header + item key or None), rows (number, ID, values per key) and warnings. Values are stripped cell text; line breaks (`<w:br/>`) come back as `\n`. python-docx `row.cells` gives one cell per grid column with merges resolved, so the bottom header row holds each column's label (a cell merged down repeats its text).
 - **Finding the table:** DLG caption first; else the first table whose header rows contain the ID column's **name or its header text in the current layout** (the example layout titles the ID column "No.", so searching for "ID" alone would miss 0.6.0 exports made with a layout). Header rows = leading rows with `w:tblHeader`; none marked → first row, warning.

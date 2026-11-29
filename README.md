@@ -156,6 +156,19 @@ browsing only work from the computer running the tool.
      it) or any **Other folder**. Search by name, configuration or file, sort
      by clicking a column header, and **Load** or **Delete** the selected session.
      Dates are shown as `YYYY-MM-DD HH:MM` (local time), whatever the browser language.
+   - **Open document…** reads an exported declared list document back in:
+     its items become the selection, the values of input (✎) columns become
+     typed values (cells holding the *Empty input cells* text such as `TBD`
+     count as empty), and the configuration and session name recorded at
+     export fill the fields. Items no longer in the database are listed and
+     skipped. The Session panel then shows **Editing: <file>** (hover for the
+     path and export date); **Close document** stops working on it (the
+     selection stays). Saving asks before replacing a session with the
+     recorded name. Documents from before 0.7.0 open too (found by the ID
+     column), but have no recorded configuration name. Since 0.7.0 every
+     export records this in hidden document properties (Word: File → Info →
+     Properties → Advanced → Custom, `DLG.…`) and gives the table the Alt
+     Text title "Declared list (DLG)"; nothing visible changes.
 3. Check the **File name** (suggested from the configuration name, else the
    session name; `.docx` is added) and click **Export Word document**. The
    file is written to the output folder (created if needed) and the full path

@@ -34,6 +34,8 @@ const state = {
   fileNameEdited: false, // the user typed a file name; stop suggesting one
   exportedFile: '', // file name of the last export (for Open document / Open folder)
   dirty: false, // selection changed since last load/save
+  // Declared list document being worked on ({path, file_name, exported, version}); null when none.
+  document: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -57,7 +59,8 @@ const el = {
   selectVisible: $('select-visible'), sessionName: $('session-name'), configName: $('config-name'),
   openDoc: $('open-doc-btn'), openFolder: $('open-folder-btn'),
   current: $('current'), fileName: $('file-name'), fileNameReset: $('file-name-reset'), version: $('version'), exitBtn: $('exit-btn'), stopped: $('stopped'),
-  save: $('save-btn'), saveTo: $('save-to-btn'), libraryBtn: $('library-btn'), library: $('library-dialog'),
+  save: $('save-btn'), saveTo: $('save-to-btn'), libraryBtn: $('library-btn'),
+  docOpenBtn: $('doc-open-btn'), docRow: $('doc-row'), docName: $('doc-name'), docCloseBtn: $('doc-close-btn'), library: $('library-dialog'),
   libraryFolder: $('library-folder'), libraryChange: $('library-change'), librarySearch: $('library-search'),
   libraryCount: $('library-count'), libraryRows: $('library-rows'), libraryEmpty: $('library-empty'),
   libraryError: $('library-error'), librarySkipped: $('library-skipped'), libraryChoice: $('library-choice'),
@@ -525,6 +528,81 @@ function applySession(session, kind, path) {
   }
 }
 
+// ---- Declared list documents ---------------------------------------------
+
+/** Choose a declared list document (starting in the output folder) and open it. */
+function chooseDocument() {
+  if (!confirmDiscard()) return;
+  const output = state.savedSettings?.output_dir || '';
+  openBrowse({
+    title: 'Open a declared list document (.docx)',
+    files: true,
+    ext: '.docx',
+    start: state.document?.path || output,
+    shortcuts: output ? [{ name: 'Output folder', path: output }] : [],
+    selectLabel: 'Open document',
+    onChoose: (path) => openDocument(path),
+  });
+}
+
+/**
+ * Read a document's table back into the selection, typed values and configuration name.
+ * The session name recorded in the document is only put in the field: saving asks before
+ * overwriting a session of that name, as for any new session.
+ * @param {string} path Full path of the .docx file.
+ */
+async function openDocument(path) {
+  try {
+    const doc = await sendJson('/api/document/open', 'POST', { path });
+    state.selected = new Set(doc.selected_ids);
+    state.userValues = doc.user_values;
+    state.sessionName = '';
+    state.sessionKind = 'user';
+    state.sessionPath = '';
+    state.configurationName = doc.configuration_name;
+    state.dirty = false;
+    el.sessionName.value = doc.session_name;
+    el.configName.value = doc.configuration_name;
+    el.fileName.value = doc.file_name.replace(/\.docx$/i, '');
+    state.fileNameEdited = true; // the document's own name, not a suggestion
+    el.fileNameReset.disabled = false;
+    state.document = { path: doc.path, file_name: doc.file_name, exported: doc.exported, version: doc.version };
+    renderDocument();
+    renderCurrent();
+    renderRows();
+    const n = doc.selected_ids.length;
+    const notes = [];
+    if (doc.unknown_ids.length) {
+      notes.push(`${doc.unknown_ids.length} item(s) are no longer in the database and were skipped: `
+        + `${doc.unknown_ids.join(', ')}.`);
+    }
+    if (!doc.version) notes.push('The document is older than DLG 0.7.0: enter the configuration name if needed.');
+    notes.push(...doc.warnings);
+    showStatus([`Opened ${doc.file_name} (${n} item${n === 1 ? '' : 's'}).`, ...notes].join(' '),
+      doc.unknown_ids.length || doc.warnings.length ? 'warn' : 'ok');
+  } catch (err) {
+    showStatus(err.message, 'error');
+  }
+}
+
+/** Stop working on the open document; the selection and values stay. */
+function closeDocument() {
+  const name = state.document?.file_name;
+  state.document = null;
+  renderDocument();
+  if (name) showStatus(`Closed ${name}. The selection stays; Export makes a new document from the template.`);
+}
+
+/** Show which document is being worked on (the "Document" row of the Session panel). */
+function renderDocument() {
+  const doc = state.document;
+  el.docRow.hidden = !doc;
+  if (!doc) return;
+  el.docName.textContent = `Editing: ${doc.file_name}`;
+  const exported = doc.exported ? `Exported ${doc.exported}${doc.version ? ` by DLG ${doc.version}` : ''}` : '';
+  el.docName.title = [doc.path, exported].filter(Boolean).join('\n');
+}
+
 /** "Save to…": choose a folder (the libraries are offered as shortcuts), then save there. */
 function saveSessionTo() {
   if (!requireSessionName()) return;
@@ -807,6 +885,8 @@ function changeLibraryFolder() {
 /** Wire up the session library dialog. */
 function bindLibraryEvents() {
   el.libraryBtn.addEventListener('click', openLibrary);
+  el.docOpenBtn.addEventListener('click', chooseDocument);
+  el.docCloseBtn.addEventListener('click', closeDocument);
   el.libraryClose.addEventListener('click', () => el.library.close());
   el.libraryLoad.addEventListener('click', loadFromLibrary);
   el.libraryDelete.addEventListener('click', deleteFromLibrary);
