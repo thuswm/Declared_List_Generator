@@ -33,6 +33,7 @@ const state = {
   savedDatabase: '', // database, ID column and layout settings as last saved (detects a column change)
   fileNameEdited: false, // the user typed a file name; stop suggesting one
   exportedFile: '', // file name of the last export (for Open document / Open folder)
+  exportedPath: '', // its full path (it may be an updated document outside the output folder)
   dirty: false, // selection changed since last load/save
   // Declared list document being worked on ({path, file_name, exported, version}); null when none.
   document: null,
@@ -55,7 +56,7 @@ const el = {
   browseRoots: $('browse-roots'), browseUp: $('browse-up'), browsePath: $('browse-path'), browseGo: $('browse-go'),
   browseList: $('browse-list'), browseError: $('browse-error'), browseChoice: $('browse-choice'),
   browseCancel: $('browse-cancel'), browseSelect: $('browse-select'),
-  clear: $('clear-btn'), count: $('count'), exportBtn: $('export-btn'),
+  clear: $('clear-btn'), count: $('count'), exportBtn: $('export-btn'), exportNewBtn: $('export-new-btn'),
   selectVisible: $('select-visible'), sessionName: $('session-name'), configName: $('config-name'),
   openDoc: $('open-doc-btn'), openFolder: $('open-folder-btn'),
   current: $('current'), fileName: $('file-name'), fileNameReset: $('file-name-reset'), version: $('version'), exitBtn: $('exit-btn'), stopped: $('stopped'),
@@ -212,6 +213,7 @@ function updateSummary() {
   el.selectVisible.indeterminate = hs === 'some';
   el.selectVisible.disabled = shown.length === 0;
   el.exportBtn.disabled = n === 0;
+  el.exportNewBtn.disabled = n === 0;
   const nFilters = Object.keys(state.filter.columns).length;
   el.clearFilters.textContent = nFilters ? `Clear filters (${nFilters})` : 'Clear filters';
   el.clearFilters.disabled = nFilters === 0;
@@ -597,6 +599,11 @@ function closeDocument() {
 function renderDocument() {
   const doc = state.document;
   el.docRow.hidden = !doc;
+  el.exportNewBtn.hidden = !doc;
+  el.exportBtn.textContent = doc ? `Update ${doc.file_name}` : 'Export Word document';
+  el.exportBtn.title = doc
+    ? `Write the new table into ${doc.file_name}; the rest of the document stays. A backup is made first.`
+    : '';
   if (!doc) return;
   el.docName.textContent = `Editing: ${doc.file_name}`;
   const exported = doc.exported ? `Exported ${doc.exported}${doc.version ? ` by DLG ${doc.version}` : ''}` : '';
@@ -951,12 +958,17 @@ function useSuggestedName() {
 }
 
 /**
- * Write the Word document for the selection to the output folder.
- * Asks before replacing an existing file of the same name.
+ * Write the Word document for the selection. Without an open document: from the template
+ * to the output folder. With one: back into it (in place, after a backup), or with
+ * `asNew` into the output folder under the file name. Asks before replacing a file there.
+ * @param {boolean} [asNew] Save an open document's update as a new file.
  */
-async function exportDocument() {
+async function exportDocument(asNew = false) {
   el.exportBtn.disabled = true;
+  el.exportNewBtn.disabled = true;
   if (!el.fileName.value.trim()) useSuggestedName(); // e.g. Enter pressed in an emptied field
+  const doc = state.document;
+  const inPlace = Boolean(doc) && !asNew;
   const body = {
     selected_ids: [...state.selected],
     user_values: state.userValues,
@@ -964,6 +976,8 @@ async function exportDocument() {
     configuration_name: el.configName.value.trim(),
     session_name: el.sessionName.value.trim(),
     overwrite: false,
+    document_path: doc ? doc.path : '',
+    in_place: inPlace,
   };
   try {
     let result;
@@ -978,11 +992,15 @@ async function exportDocument() {
       result = await sendJson('/api/export', 'POST', { ...body, overwrite: true });
     }
     const notes = [emptyInputsText(result.empty_inputs, result.empty_input_text),
-      layoutWarningText(result.warnings), result.database_warning].filter(Boolean);
+      layoutWarningText(result.warnings), result.database_warning, ...result.notes].filter(Boolean);
     showDatabaseAge(result.database_warning);
-    showStatus([`Saved ${result.count} item${result.count === 1 ? '' : 's'} to ${result.path}.`, ...notes].join(' '),
-      notes.length ? 'warn' : 'ok');
+    const items = `${result.count} item${result.count === 1 ? '' : 's'}`;
+    const done = inPlace
+      ? `Updated ${result.path} (${items}).${result.backup ? ` Backup of the previous version: ${result.backup}.` : ''}`
+      : `Saved ${items} to ${result.path}.`;
+    showStatus([done, ...notes].join(' '), notes.length ? 'warn' : 'ok');
     state.exportedFile = result.file_name;
+    state.exportedPath = result.path;
     el.openDoc.title = `Open ${result.file_name} in Word`;
     el.openFolder.title = `Show ${result.file_name} in its folder`;
     el.openDoc.hidden = false;
@@ -1001,7 +1019,7 @@ async function exportDocument() {
 async function openExported(folder) {
   if (!state.exportedFile) return;
   try {
-    await sendJson('/api/open', 'POST', { file_name: state.exportedFile, folder });
+    await sendJson('/api/open', 'POST', { path: state.exportedPath, folder });
     showStatus(folder ? `Opened the folder of ${state.exportedFile}.` : `Opening ${state.exportedFile}…`);
   } catch (err) {
     showStatus(err.message, 'error');
@@ -1402,7 +1420,8 @@ function bindEvents() {
   el.clear.addEventListener('click', () => { changeSelection(new Set()); renderRows(); });
   el.save.addEventListener('click', () => saveSession());
   el.saveTo.addEventListener('click', saveSessionTo);
-  el.exportBtn.addEventListener('click', exportDocument);
+  el.exportBtn.addEventListener('click', () => exportDocument());
+  el.exportNewBtn.addEventListener('click', () => exportDocument(true));
   el.openDoc.addEventListener('click', () => openExported(false));
   el.openFolder.addEventListener('click', () => openExported(true));
   el.sessionName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSession(); });
@@ -1418,7 +1437,10 @@ function bindEvents() {
   // Only a field that is *left* empty goes back to following the configuration/session name.
   el.fileName.addEventListener('blur', () => { if (!el.fileName.value.trim()) useSuggestedName(); });
   el.fileNameReset.addEventListener('click', () => { useSuggestedName(); el.fileName.focus(); });
-  el.fileName.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !el.exportBtn.disabled) exportDocument(); });
+  el.fileName.addEventListener('keydown', (e) => {
+    // Enter in the name field means "save under this name": with an open document, as a new file.
+    if (e.key === 'Enter' && !el.exportBtn.disabled) exportDocument(Boolean(state.document));
+  });
   window.addEventListener('beforeunload', (e) => { if (state.dirty) e.preventDefault(); });
 }
 

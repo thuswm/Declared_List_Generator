@@ -3,6 +3,13 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Update a document in place (0.7.0 step 4)
+- `docgen.update_declared_list(source, output, item_table, items, layout, font_size, info, backup_dir)` opens the document, finds DLG's table with `docread.find_items_table`, builds the new table in the **width of that table's section**, inserts it before the old one and removes the old one. Nothing else in the document is touched. Returns the backup path and the document's previous `DocumentInfo`. Font size 0 = the document's Normal size.
+- Backup only when writing back to the source: `shutil.copy2` to `<output folder>/backups/<stem> YYYY-MM-DD HHMMSS.docx` (no colons for Windows; ` (2)` within the same second). It is made **after** the new document is built and before saving, so a document without a table, or a failed backup, leaves the file unchanged. The save reuses the export's temp-file + `os.replace` (`_save`), so a document open in Word gives the usual 423 "close it first".
+- API: `ExportRequest.document_path` + `in_place`. In place → target = the document, no 409; otherwise the output folder with the usual 409. `document_path` requires a local client (export itself stays open to the network). Response: `backup`, `notes` (configuration name changed since the recorded one → reminder; the body text is not replaced).
+- `/api/open` now also takes a full `path`, but only of documents this run opened or wrote (`documents` set in `create_app`), so Open document/folder work for an updated document outside the output folder without letting the browser open arbitrary files. The GUI always sends the path now.
+- GUI: with a document open, the export button reads "Update <file>" and *Save as new file* appears; Enter in the file-name field means save as new.
+
 ## 2026-11-29 – Open document in the GUI (0.7.0 step 3)
 - `POST /api/document/open {path}` (local only, like settings: it reads any local file) → selected IDs (known, document order), unknown IDs, input-column values, recorded configuration/session name, export time (local `YYYY-MM-DD HH:MM`) and version, reader warnings. A cell equal to the `empty_input_text` (e.g. `TBD`) counts as empty, **whatever** `mark_empty_inputs` is now: DLG wrote it, the user did not type it. Duplicate IDs: the first row's values count.
 - The server stays stateless: the browser keeps `state.document` (path, name, export info) and shows the "Editing: <file>" row; step 4 will send the path with the export.

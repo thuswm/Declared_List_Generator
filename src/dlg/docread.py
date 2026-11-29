@@ -120,10 +120,7 @@ def read_document(path: str | Path, table: ItemTable, layout: TableLayout | None
 
     info = read_info(doc)
     id_column = table.id_column
-    keys, current = _current_headers(table, layout)
-    # The ID column may be titled differently in the layout (e.g. "No."), so both names find the table.
-    id_labels = {id_column} | {h for k, h in zip(keys, current) if k == id_column and h}
-    word_table = _find_table(doc, id_labels, id_column, path.name)
+    word_table = find_items_table(doc, table, layout, path.name)
     header_rows = _header_row_count(word_table)
     warnings: list[str] = []
     if header_rows == 0:
@@ -159,6 +156,27 @@ def read_document(path: str | Path, table: ItemTable, layout: TableLayout | None
     if result.duplicate_ids:
         warnings.append(f"IDs listed more than once in the document: {', '.join(result.duplicate_ids)}.")
     return result
+
+
+def find_items_table(doc: DocumentType, table: ItemTable, layout: TableLayout | None, name: str) -> Table:
+    """Find the declared list table of an opened document.
+
+    Args:
+        doc: The opened document.
+        table: The current item database (for the ID column).
+        layout: The current Word table layout; None for the automatic table.
+        name: File name for messages.
+
+    Returns:
+        The table.
+
+    Raises:
+        DocReadError: If the document has no declared list table.
+    """
+    keys, current = _current_headers(table, layout)
+    # The ID column may be titled differently in the layout (e.g. "No."), so both names find the table.
+    id_labels = {table.id_column} | {h for k, h in zip(keys, current) if k == table.id_column and h}
+    return _find_table(doc, id_labels, table.id_column, name)
 
 
 def _find_table(doc: DocumentType, id_labels: set[str], id_column: str, name: str) -> Table:

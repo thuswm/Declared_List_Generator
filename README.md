@@ -169,6 +169,18 @@ browsing only work from the computer running the tool.
      export records this in hidden document properties (Word: File → Info →
      Properties → Advanced → Custom, `DLG.…`) and gives the table the Alt
      Text title "Declared list (DLG)"; nothing visible changes.
+   - While a document is open, the export button reads **Update <file>**: it
+     writes the new table into that document where the old one was, in the
+     page width of that section, and leaves everything else (text, other
+     tables, sections, headers and footers) as it is. A copy of the previous
+     version is saved first in `<output folder>/backups/` (e.g.
+     `Rig 7 2026-11-29 143005.docx`; the status shows its path). The
+     configuration name in the document text is **not** changed (it was
+     filled in at the first export); if you changed it, the status reminds
+     you to edit it in Word. **Save as new file** (or Enter in the file-name
+     field) writes the updated document to the output folder under the file
+     name instead and leaves the opened document alone. Close the document in
+     Word before updating it.
 3. Check the **File name** (suggested from the configuration name, else the
    session name; `.docx` is added) and click **Export Word document**. The
    file is written to the output folder (created if needed) and the full path
