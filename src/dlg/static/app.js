@@ -6,7 +6,7 @@
  */
 import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
-  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutWarningText, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
+  formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues,
 } from './logic.js';
 
@@ -38,7 +38,8 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  source: $('source'), status: $('status'), rows: $('rows'), empty: $('empty'),
+  source: $('source'), status: $('status'), dbAge: $('db-age'), itemsDate: $('items-date'),
+  dbAgeDays: $('db-age-days'), rows: $('rows'), empty: $('empty'),
   search: $('search'), onlySelected: $('only-selected'), headRow: $('head-row'),
   clearFilters: $('clear-filters-btn'), panel: $('filter-panel'), panelTitle: $('filter-title'),
   panelQuery: $('filter-query'), panelAll: $('filter-all'), panelValues: $('filter-values'),
@@ -61,6 +62,7 @@ const el = {
   libraryCount: $('library-count'), libraryRows: $('library-rows'), libraryEmpty: $('library-empty'),
   libraryError: $('library-error'), librarySkipped: $('library-skipped'), libraryChoice: $('library-choice'),
   layoutBtn: $('layout-btn'), layoutDialog: $('layout-dialog'), layoutSource: $('layout-source'),
+  layoutScale: $('layout-scale'),
   layoutTable: $('layout-table'), layoutWarnings: $('layout-warnings'), layoutError: $('layout-error'),
   layoutClose: $('layout-close'),
   libraryDelete: $('library-delete'), libraryClose: $('library-close'), libraryLoad: $('library-load'),
@@ -76,6 +78,16 @@ function showStatus(text, kind = 'ok') {
   el.status.className = `status ${kind}`;
   el.status.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   el.status.hidden = false;
+}
+
+/**
+ * Show or hide the banner for an item database older than the limit in Settings.
+ * It is separate from the status bar so later messages do not hide it.
+ * @param {string} [warning] Warning from the server; empty hides the banner.
+ */
+function showDatabaseAge(warning) {
+  el.dbAge.textContent = warning ? `⚠ ${warning}` : '';
+  el.dbAge.hidden = !warning;
 }
 
 /** Hide the status bar. */
@@ -537,6 +549,7 @@ async function openLayoutCheck() {
   el.layoutWarnings.hidden = true;
   el.layoutError.hidden = true;
   el.layoutSource.textContent = 'Loading…';
+  el.layoutScale.textContent = '';
   el.layoutDialog.showModal();
   try {
     renderLayoutCheck(await api('/api/layout'));
@@ -555,6 +568,7 @@ function renderLayoutCheck(layout) {
   el.layoutSource.textContent = layout.source
     ? `From ${layout.source} · ${layout.columns.length} columns · ${layout.header_rows} header row(s)`
     : `Automatic table · ${layout.columns.length} columns (widths follow the content of the selected items)`;
+  el.layoutScale.textContent = layoutScaleText(layout);
   const colgroup = document.createElement('colgroup');
   for (const w of layout.widths) {
     const col = document.createElement('col');
@@ -574,6 +588,9 @@ function renderLayoutCheck(layout) {
       } else {
         th.textContent = cell.text;
       }
+      // Same alignment as in Excel; CSS positions a rotated span the way Excel places rotated text.
+      th.style.textAlign = cell.align || 'left';
+      th.style.verticalAlign = cell.valign === 'center' ? 'middle' : (cell.valign || 'middle');
       if (cell.row_span > 1) th.rowSpan = cell.row_span;
       if (cell.col_span > 1) th.colSpan = cell.col_span;
       tr.append(th);
@@ -880,7 +897,8 @@ async function exportDocument() {
       result = await sendJson('/api/export', 'POST', { ...body, overwrite: true });
     }
     const notes = [emptyInputsText(result.empty_inputs, result.empty_input_text),
-      layoutWarningText(result.warnings)].filter(Boolean);
+      layoutWarningText(result.warnings), result.database_warning].filter(Boolean);
+    showDatabaseAge(result.database_warning);
     showStatus([`Saved ${result.count} item${result.count === 1 ? '' : 's'} to ${result.path}.`, ...notes].join(' '),
       notes.length ? 'warn' : 'ok');
     state.exportedFile = result.file_name;
@@ -922,11 +940,14 @@ function showSettings(cfg) {
   el.fontSize.value = cfg.table_font_size ? String(cfg.table_font_size) : '';
   el.markEmpty.checked = cfg.mark_empty_inputs;
   el.emptyText.value = cfg.empty_input_text;
+  el.dbAgeDays.value = cfg.max_database_age_days ? String(cfg.max_database_age_days) : '';
   el.outputDir.value = cfg.output_dir;
   state.libraryDirs = { user: cfg.sessions_dir, global: cfg.global_sessions_dir };
   state.savedSettings = cfg;
   // Everything that changes the columns: a change reloads the items.
-  state.savedDatabase = [cfg.items_file, cfg.id_column, cfg.table_layout_file, cfg.table_layout_sheet].join('\n');
+  // The age limit is included so a changed limit reloads the items and updates the age banner.
+  state.savedDatabase = [cfg.items_file, cfg.id_column, cfg.table_layout_file, cfg.table_layout_sheet,
+    cfg.max_database_age_days].join('\n');
   refreshIdColumnChoices(cfg.id_column);
 }
 
@@ -946,18 +967,20 @@ async function refreshIdColumnChoices(current = idColumnValue()) {
   const ticket = ++headersTicket;
   const itemsFile = el.itemsFile.value.trim();
   let headers = [];
+  let modified = '';
   let problem = '';
   if (itemsFile) {
     const q = new URLSearchParams({
       items_file: itemsFile, layout_file: el.layoutFile.value.trim(), layout_sheet: el.layoutSheet.value.trim(),
     });
     try {
-      ({ headers } = await api(`/api/headers?${q}`));
+      ({ headers, modified } = await api(`/api/headers?${q}`));
     } catch (err) {
       problem = err.message;
     }
   }
   if (ticket !== headersTicket) return; // the fields changed again meanwhile
+  el.itemsDate.textContent = modified ? `last updated ${modified}` : '';
   const usePick = headers.length > 0;
   el.idColumn.value = current;
   el.idColumn.hidden = usePick;
@@ -1027,6 +1050,12 @@ async function saveSettings() {
     el.fontSize.focus();
     return;
   }
+  const ageDays = el.dbAgeDays.value === '' ? 0 : Number(el.dbAgeDays.value);
+  if (el.dbAgeDays.validity.badInput || !Number.isInteger(ageDays) || ageDays < 0) {
+    showStatus('Database age warning: enter a whole number of days (empty or 0 = off).', 'error');
+    el.dbAgeDays.focus();
+    return;
+  }
   el.settingsSave.disabled = true;
   try {
     const before = state.savedDatabase;
@@ -1040,6 +1069,7 @@ async function saveSettings() {
       mark_empty_inputs: el.markEmpty.checked,
       // An emptied field falls back to the default instead of failing the whole save.
       empty_input_text: el.emptyText.value.trim() || 'TBD',
+      max_database_age_days: ageDays,
       output_dir: el.outputDir.value.trim(),
     });
     showSettings(cfg);
@@ -1327,6 +1357,7 @@ async function loadItems() {
   const { known, unknown } = partitionIds([...state.selected], state.items);
   if (unknown.length) changeSelection(new Set(known));
   state.layoutWarnings = data.warnings || [];
+  showDatabaseAge(data.database_warning);
   const warn = state.layoutWarnings.length ? '⚠ ' : '';
   const word = data.layout
     ? `${warn}Word table: ${data.layout} (${data.word_columns.length} columns)`

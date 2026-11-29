@@ -23,6 +23,8 @@ database workbook):
 * Header text rotated 90° in Excel (Format Cells → Alignment → Orientation) is
   rotated in Word too: turned down (−90°, reads top to bottom) or up (+90°).
   Its row gets the Excel row height if one is stored, else an estimated one.
+* Header text is aligned in Word as in Excel (Format Cells → Alignment →
+  Horizontal / Vertical); merged cells use their top-left cell.
 """
 
 from __future__ import annotations
@@ -50,9 +52,31 @@ LEGACY_BLANK_MARKERS = frozenset({"-", "\u2013", "\u2014", "\u2212", "\u2010", "
 #: Excel's default column width (characters) for columns without a set width.
 EXCEL_DEFAULT_WIDTH = 8.43
 
+#: Pixels per Excel width unit (the maximum digit width of Excel's default
+#: Calibri 11 font at 96 dpi), to turn column widths into centimetres.
+EXCEL_PX_PER_UNIT = 7.0
+
+#: Font size Excel uses for cells without an explicit size.
+EXCEL_DEFAULT_FONT_SIZE = 11.0
+
 #: Header text directions, by Excel ``textRotation``. Excel stores +90° (text
 #: reads bottom to top) as 90 and −90° (top to bottom) as 180.
 ROTATIONS = {90: "up", 180: "down"}
+
+#: Excel horizontal alignment → header ``align``. Excel's *General* (None) shows
+#: text left-aligned, and header cells hold text, so it becomes ``left``.
+HORIZONTAL = {
+    None: "left", "general": "left", "left": "left", "fill": "left",
+    "center": "center", "centerContinuous": "center",
+    "right": "right", "justify": "justify", "distributed": "justify",
+}
+
+#: Excel vertical alignment → header ``valign``. Excel's default (None) is bottom;
+#: Word cells have no "justify" vertically, so the spread variants are centred.
+VERTICAL = {
+    None: "bottom", "bottom": "bottom", "top": "top",
+    "center": "center", "justify": "center", "distributed": "center",
+}
 
 
 class LayoutError(Exception):
@@ -71,6 +95,11 @@ class HeaderCell:
         col_span: Number of columns the cell covers.
         rotation: '' for horizontal text, ``down`` (reads top to bottom) or
             ``up`` (bottom to top).
+        align: Horizontal alignment as seen in Excel: ``left``, ``center``,
+            ``right`` or ``justify``. For rotated text this is still the
+            position across the cell as the sheet shows it.
+        valign: Vertical alignment as seen in Excel: ``top``, ``center`` or
+            ``bottom``. The defaults (left, centre) are the automatic table's look.
     """
 
     row: int
@@ -79,6 +108,8 @@ class HeaderCell:
     row_span: int = 1
     col_span: int = 1
     rotation: str = ""
+    align: str = "left"
+    valign: str = "center"
 
     @property
     def merged(self) -> bool:
@@ -125,6 +156,8 @@ class TableLayout:
             were probably not meant to be blank, unsupported text angles).
         row_heights: Excel row height in points per header row, None where
             the sheet stores none (empty list: none known).
+        header_font_size: Most common font size (pt) of the header text in
+            the sheet; None when not known.
     """
 
     columns: list[LayoutColumn]
@@ -134,6 +167,12 @@ class TableLayout:
     source: str = ""
     warnings: list[str] = field(default_factory=list)
     row_heights: list[float | None] = field(default_factory=list)
+    header_font_size: float | None = None
+
+    @property
+    def excel_width_cm(self) -> float:
+        """Approximate width of the table in the layout sheet, in cm (Calibri 11 assumed)."""
+        return excel_width_cm(sum(self.widths))
 
     @property
     def column_names(self) -> list[str]:
@@ -286,6 +325,7 @@ def parse_layout(ws: Worksheet, source: str) -> TableLayout:
         cells = [HeaderCell(0, i, col.name) for i, col in enumerate(columns)]
         header_first = map_row
     warnings.extend(_read_rotations(ws, cells, header_first, first_col))
+    _read_alignments(ws, cells, header_first, first_col)
     header_rows = max(map_row - first_row, 1)
     return TableLayout(
         columns=columns,
@@ -295,7 +335,42 @@ def parse_layout(ws: Worksheet, source: str) -> TableLayout:
         source=source,
         warnings=warnings,
         row_heights=[_row_height(ws, header_first + r) for r in range(header_rows)],
+        header_font_size=_header_font_size(ws, cells, header_first, first_col),
     )
+
+
+def excel_width_cm(width: float) -> float:
+    """Convert an Excel column width to centimetres on screen.
+
+    Excel measures widths in digits of the workbook's default font; for its
+    standard Calibri 11 one unit is 7 pixels at 96 dpi. Other default fonts
+    make the result less exact, so it is only shown as an approximation.
+
+    Args:
+        width: Width in Excel units (e.g. the sum of several columns).
+
+    Returns:
+        The width in cm.
+    """
+    return width * EXCEL_PX_PER_UNIT / 96 * 2.54
+
+
+def _header_font_size(ws: Worksheet, cells: list[HeaderCell], first_row: int, first_col: int) -> float | None:
+    """Return the font size most header cells with text use in the sheet.
+
+    Args:
+        ws: The layout sheet (full mode, so cell formats are loaded).
+        cells: Header cells.
+        first_row: Sheet row (1-based) of header row 0.
+        first_col: Sheet column (1-based) of table column 0.
+
+    Returns:
+        The size in points, or None if no header cell has text.
+    """
+    sizes = [float(ws.cell(first_row + c.row, first_col + c.col).font.sz or EXCEL_DEFAULT_FONT_SIZE)
+             for c in cells if c.text]
+    # The most common size, so one small footnote-like cell does not decide it.
+    return max(sorted(set(sizes)), key=sizes.count) if sizes else None
 
 
 def _read_rotations(ws: Worksheet, cells: list[HeaderCell], first_row: int, first_col: int) -> list[str]:
@@ -326,6 +401,22 @@ def _read_rotations(ws: Worksheet, cells: list[HeaderCell], first_row: int, firs
                 "Use +90° or −90° (Format Cells → Alignment → Orientation) to rotate it."
             )
     return warnings
+
+
+def _read_alignments(ws: Worksheet, cells: list[HeaderCell], first_row: int, first_col: int) -> None:
+    """Copy the Excel alignment of each header cell (its top-left cell) into ``align``/``valign``.
+
+    Args:
+        ws: The layout sheet (full mode, so cell formats are loaded).
+        cells: Header cells, updated in place.
+        first_row: Sheet row (1-based) of header row 0.
+        first_col: Sheet column (1-based) of table column 0.
+    """
+    for cell in cells:
+        alignment = ws.cell(first_row + cell.row, first_col + cell.col).alignment
+        # Unknown values (none exist in Excel today) fall back to Excel's own defaults.
+        cell.align = HORIZONTAL.get(alignment.horizontal, "left")
+        cell.valign = VERTICAL.get(alignment.vertical, "bottom")
 
 
 def _row_height(ws: Worksheet, row: int) -> float | None:

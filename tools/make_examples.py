@@ -11,6 +11,7 @@ from docx import Document
 from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.shared import Mm
 from openpyxl import Workbook
+from openpyxl.styles import Alignment
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -71,6 +72,10 @@ def make_layout_xlsx(path: Path) -> None:
         ws.merge_cells(rng)
     for letter, width in zip("ABCDEF", (10, 30, 16, 14, 18, 12)):
         ws.column_dimensions[letter].width = width
+    # Header text is aligned in Word as in Excel; centred is the usual look for titles.
+    for row in ws.iter_rows(min_row=1, max_row=2, max_col=6):
+        for cell in row:
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
 

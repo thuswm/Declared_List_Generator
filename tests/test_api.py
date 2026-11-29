@@ -22,6 +22,7 @@ def client(tmp_path: Path) -> TestClient:
         template_file=ROOT / "templates" / "declared_list_template.docx",
         sessions_dir=tmp_path / "sessions",
         output_dir=tmp_path / "out",  # never the project's real output folder
+        max_database_age_days=0,  # the example database's age depends on the checkout date
     )
     return TestClient(create_app(settings))
 
@@ -98,7 +99,8 @@ def test_export_writes_docx_to_output_folder_in_database_order(client: TestClien
     assert r.status_code == 200, r.text
     target = tmp_path / "out" / "Rig 7.docx"
     assert r.json() == {"path": str(target), "file_name": "Rig 7.docx", "count": 3, "warnings": [],
-                        "empty_inputs": {"Serial number": 3}, "empty_input_text": ""}
+                        "empty_inputs": {"Serial number": 3}, "empty_input_text": "",
+                        "database_warning": ""}
     rows = _rows(target)
     assert rows[0] == ["ID", "Name", "Description", "Category", "Supplier", "Serial number"]
     assert [row[0] for row in rows[1:]] == ["DL-002", "DL-005", "DL-009"]

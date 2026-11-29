@@ -2,6 +2,14 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.6.0] – 2026-11-29
+Changes from the user's test of the 0.5.0 pre-release. Not yet tried on Windows or in real Word.
+- **Header alignment follows Excel:** each Word header cell gets the horizontal and vertical alignment of its layout cell (top-left cell for merges; *General* = left, Excel's default vertical = bottom). Rotated text is placed where Excel shows it. Replaces "merged = centred, others = left". A merge without *Merge & Center* is now left-aligned, as in Excel. The example layout centres its headers.
+- **Layout guide:** a new page (*How the Excel layout maps to Word*, linked from *Check Word table…* and the README) explains width scaling, row heights, what carries over and what is ignored. Tip: use the same font size in the layout sheet as in the Word table.
+- *Check Word table…* shows the **table width in Excel and in Word** (cm, with the scale factor) and **both font sizes**, with a hint when the font sizes differ.
+- **Database age warning:** new setting `max_database_age_days` (Settings → *Database age warning*, default 3, 0 = off). An item database file older than that gives a banner and a note in the export summary; exporting still works. Settings shows the database file's date.
+- Repository history: all commits and tags now use the GitHub noreply e-mail address (history rewritten, so commit hashes changed; re-clone or reset other clones). Session files unchanged (`schema_version` 2).
+
 ## [0.5.0] – 2026-11-24
 Changes from the user's test of the 0.4.0 pre-release. Not yet tried on Windows or in real Word.
 - **`\blank` marks a blank Word column** in the layout sheet's mapping row (any case, as often as needed). `-` still works, as do dashes such as `–` that autocorrect puts in its place (likely cause of "`-` does not work" in 0.4.0).

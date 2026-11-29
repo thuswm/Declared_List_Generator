@@ -17,11 +17,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from dlg import get_version
-from dlg.config import Config, ConfigError, empty_input_text_problem, font_size_problem, save_config
+from dlg.config import (
+    Config, ConfigError, database_age_problem, empty_input_text_problem, font_size_problem, save_config,
+)
 from dlg.docgen import (
     DocgenError, OutputLockedError, check_template, column_weights, fill_empty_inputs, generate_declared_list,
+    table_page,
 )
 from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
+from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.opener import OpenError, Opener, open_path
@@ -62,9 +66,11 @@ class HeadersResponse(BaseModel):
 
     Attributes:
         headers: Header texts in sheet order (no ``#`` or ``*`` columns).
+        modified: The file's last-modified time, ``YYYY-MM-DD HH:MM`` (local).
     """
 
     headers: list[str]
+    modified: str = ""
 
 
 class SettingsResponse(BaseModel):
@@ -82,6 +88,8 @@ class SettingsResponse(BaseModel):
         table_font_size: Word table font size in pt (0 = template font).
         mark_empty_inputs: Write ``empty_input_text`` into empty input cells in Word.
         empty_input_text: Text for empty input cells (e.g. ``TBD``).
+        max_database_age_days: Warn when the item database is older than
+            this many days (0 = off).
         config_file: Configuration file the settings are saved to ('' if none).
     """
 
@@ -96,6 +104,7 @@ class SettingsResponse(BaseModel):
     table_font_size: float
     mark_empty_inputs: bool
     empty_input_text: str
+    max_database_age_days: int
     config_file: str
 
 
@@ -118,6 +127,7 @@ class SettingsUpdate(BaseModel):
             else 4–72 in steps of 0.5).
         mark_empty_inputs: Write ``empty_input_text`` into empty input cells.
         empty_input_text: New text for empty input cells (non-empty).
+        max_database_age_days: New database age limit in days (0 = off).
     """
 
     items_file: str | None = None
@@ -131,6 +141,7 @@ class SettingsUpdate(BaseModel):
     table_font_size: float | None = None
     mark_empty_inputs: bool | None = None
     empty_input_text: str | None = None
+    max_database_age_days: int | None = None
 
 
 class InfoResponse(BaseModel):
@@ -157,6 +168,9 @@ class ItemsResponse(BaseModel):
         word_columns: Columns of the Word table, in order (blank columns
             marked ``(blank)``).
         warnings: Word table layout problems that do not stop the export.
+        database_modified: Last-modified time of the item database file,
+            ``YYYY-MM-DD HH:MM`` (local).
+        database_warning: Warning when the database is older than the limit ('' if not).
     """
 
     source: str
@@ -166,6 +180,8 @@ class ItemsResponse(BaseModel):
     layout: str = ""
     word_columns: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    database_modified: str = ""
+    database_warning: str = ""
 
 
 class LayoutColumnInfo(BaseModel):
@@ -192,6 +208,8 @@ class HeaderCellInfo(BaseModel):
         row_span: Header rows covered.
         col_span: Columns covered.
         rotation: '' (horizontal), ``down`` or ``up``.
+        align: Horizontal alignment as in Excel (``left``/``center``/``right``/``justify``).
+        valign: Vertical alignment as in Excel (``top``/``center``/``bottom``).
     """
 
     row: int
@@ -200,6 +218,8 @@ class HeaderCellInfo(BaseModel):
     row_span: int = 1
     col_span: int = 1
     rotation: str = ""
+    align: str = "left"
+    valign: str = "center"
 
 
 class LayoutResponse(BaseModel):
@@ -211,7 +231,13 @@ class LayoutResponse(BaseModel):
         columns: Word table columns, in order.
         cells: Header cells covering the ``header_rows`` x ``len(columns)`` grid.
         widths: Relative column widths as fractions of the table width (sum 1).
-        warnings: Layout problems that do not stop the export.
+        warnings: Layout problems that do not stop the export (plus, in
+            this response only, a hint when the font sizes differ).
+        excel_width_cm: Approximate table width in the layout sheet (None
+            for the automatic table).
+        word_width_cm: Table width in Word (None if the template cannot be read).
+        excel_font_size: Header font size in the layout sheet, pt.
+        word_font_size: Font size of the Word table, pt.
     """
 
     source: str
@@ -220,6 +246,10 @@ class LayoutResponse(BaseModel):
     cells: list[HeaderCellInfo]
     widths: list[float]
     warnings: list[str] = Field(default_factory=list)
+    excel_width_cm: float | None = None
+    word_width_cm: float | None = None
+    excel_font_size: float | None = None
+    word_font_size: float | None = None
 
 
 class SessionSummary(BaseModel):
@@ -362,6 +392,8 @@ class ExportResponse(BaseModel):
             table, only columns with at least one, in table order.
         empty_input_text: Text written into those cells; '' when they were
             left empty (setting off).
+        database_warning: Warning when the item database is older than the
+            limit ('' if not); the document was still written.
     """
 
     path: str
@@ -370,6 +402,7 @@ class ExportResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     empty_inputs: dict[str, int] = Field(default_factory=dict)
     empty_input_text: str = ""
+    database_warning: str = ""
 
 
 def output_file_name(name: str) -> str:
@@ -504,6 +537,16 @@ def create_app(
         """
         return load_data()[0]
 
+    def database_age() -> tuple[str, str]:
+        """Return the item database's date and the age warning for the current settings.
+
+        Returns:
+            ``(YYYY-MM-DD HH:MM or '', warning or '')``.
+        """
+        modified = file_modified(cfg.items_file)
+        date = modified.strftime(DATE_FORMAT) if modified else ""
+        return date, stale_warning(modified, cfg.max_database_age_days)
+
     @app.get("/api/info", response_model=InfoResponse)
     def get_info() -> InfoResponse:
         """Return facts about the running application (shown in the GUI header)."""
@@ -513,11 +556,13 @@ def create_app(
     def get_items() -> ItemsResponse:
         """Return all selectable items."""
         table, layout = load_data()
+        database_modified, database_warning = database_age()
         return ItemsResponse(
             source=source().name, id_column=table.id_column, columns=table.columns, items=table.items,
             layout=layout.source if layout else "",
             word_columns=layout.column_labels if layout else table.column_names,
             warnings=layout.warnings if layout else [],
+            database_modified=database_modified, database_warning=database_warning,
         )
 
     @app.get("/api/layout", response_model=LayoutResponse)
@@ -537,14 +582,29 @@ def create_app(
             columns = [LayoutColumnInfo(label=c.label, user_input=c.user_input, blank=c.blank)
                        for c in layout.columns]
             cells, weights = layout.cells, layout.widths
-            header_rows, source, warnings = layout.header_rows, layout.source, layout.warnings
+            header_rows, source, warnings = layout.header_rows, layout.source, list(layout.warnings)
+        try:
+            word_width, word_font = table_page(cfg.template_file, cfg.table_font_size)
+        except DocgenError:
+            word_width = word_font = None  # the export reports template problems itself
+        excel_font = layout.header_font_size if layout else None
+        if excel_font and word_font and abs(excel_font - word_font) >= 0.5:
+            # Only a hint for this dialog, so it is not added to the layout's own warnings.
+            warnings.append(
+                f"Header text in the layout sheet is {excel_font:g} pt, but the Word table uses "
+                f"{word_font:g} pt, so text that fits in Excel may wrap differently in Word. "
+                f"Set the layout's header font to {word_font:g} pt to judge the proportions."
+            )
         total = sum(weights) or 1.0
         return LayoutResponse(
             source=source, header_rows=header_rows, columns=columns,
             cells=[HeaderCellInfo(row=c.row, col=c.col, text=c.text, row_span=c.row_span, col_span=c.col_span,
-                                  rotation=c.rotation)
+                                  rotation=c.rotation, align=c.align, valign=c.valign)
                    for c in cells],
             widths=[round(w / total, 4) for w in weights], warnings=warnings,
+            excel_width_cm=round(layout.excel_width_cm, 1) if layout else None,
+            word_width_cm=None if word_width is None else round(word_width, 1),
+            excel_font_size=excel_font, word_font_size=word_font,
         )
 
     @app.get("/api/sessions", response_model=list[SessionSummary])
@@ -703,6 +763,7 @@ def create_app(
             path=str(target), file_name=name, count=len(items), warnings=layout.warnings if layout else [],
             empty_inputs={k: n for k, n in counts.items() if n},
             empty_input_text=cfg.empty_input_text if cfg.mark_empty_inputs else "",
+            database_warning=database_age()[1],
         )
 
     @app.post("/api/open", status_code=204, dependencies=[Depends(require_local)])
@@ -764,6 +825,7 @@ def create_app(
             table_font_size=cfg.table_font_size,
             mark_empty_inputs=cfg.mark_empty_inputs,
             empty_input_text=cfg.empty_input_text,
+            max_database_age_days=cfg.max_database_age_days,
             config_file=str(config_path) if config_path else "",
         )
 
@@ -797,6 +859,12 @@ def create_app(
             problem = empty_input_text_problem(empty_input_text)
             if problem:
                 raise HTTPException(status_code=400, detail=problem)
+        max_database_age_days = cfg.max_database_age_days
+        if req.max_database_age_days is not None:
+            problem = database_age_problem(req.max_database_age_days)
+            if problem:
+                raise HTTPException(status_code=400, detail=problem)
+            max_database_age_days = req.max_database_age_days
         if req.items_file is not None:
             items_file = _checked_path(req.items_file, "Item database")
             if items_file.suffix.lower() != ".xlsx":
@@ -853,10 +921,11 @@ def create_app(
                 raise HTTPException(status_code=400, detail="Layout sheet: enter the name of the sheet.")
         names = ("items_file", "id_column", "template_file", "output_dir", "sessions_dir", "global_sessions_dir",
                  "table_layout_file", "table_layout_sheet", "table_font_size", "mark_empty_inputs",
-                 "empty_input_text")
+                 "empty_input_text", "max_database_age_days")
         old = {n: getattr(cfg, n) for n in names}
         new = (items_file, id_column, template_file, output_dir, sessions_dir, global_sessions_dir,
-               table_layout_file, table_layout_sheet, table_font_size, mark_empty_inputs, empty_input_text)
+               table_layout_file, table_layout_sheet, table_font_size, mark_empty_inputs, empty_input_text,
+               max_database_age_days)
         for n, value in zip(names, new):
             setattr(cfg, n, value)
         if config_path is not None:
@@ -889,9 +958,11 @@ def create_app(
         skip = None if layout_file.strip() else (layout_sheet.strip() or cfg.table_layout_sheet)
         source = ExcelItemSource(path, skip_sheet=skip)
         try:
-            return HeadersResponse(headers=source.headers())
+            headers = source.headers()
         except ItemSourceError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        modified = file_modified(path)
+        return HeadersResponse(headers=headers, modified=modified.strftime(DATE_FORMAT) if modified else "")
 
     @app.get("/api/fs", dependencies=[Depends(require_local)])
     def browse(path: str = "", files: bool = True, ext: str = ".xlsx") -> Listing:

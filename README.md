@@ -102,6 +102,7 @@ To open it for editing: `xdg-open ~/.config/dlg/config.toml` (Linux),
 | `table_font_size` | `0`                                      | Word table font size in pt (4–72, steps of 0.5); 0 = the template's size |
 | `mark_empty_inputs` | `false`                                | Write `empty_input_text` into empty cells of input (`*`) columns in Word |
 | `empty_input_text` | `TBD`                                   | Text for those cells (1–100 characters) |
+| `max_database_age_days` | `3`                                | Warn when the item database file is older than this many days; 0 = off |
 | `host`, `port`  | `127.0.0.1`, `8000`                        | Where the server listens                 |
 
 Relative paths in the file are resolved against the folder containing it.
@@ -243,7 +244,11 @@ are not searched.
 with merged cells. By default it is a sheet called `Word layout` in the item
 database workbook; Settings → *Table layout* / *Layout sheet* can point to
 another `.xlsx` and sheet. Example: `data/layout_example.xlsx` (written by
-`tools/make_examples.py`).
+`tools/make_examples.py`). **How the layout maps to Word** (width scaling, row
+heights, alignment, what is ignored) is explained in the
+[layout guide](src/dlg/static/layout-guide.html), also linked from
+*Check Word table…* in the tool. Tip: use the same font size in the layout
+sheet as the Word table's (*Table font size*) to judge the proportions.
 
 ```
         A        B              C           D           E                F
@@ -292,8 +297,15 @@ another `.xlsx` and sheet. Example: `data/layout_example.xlsx` (written by
   Excel row height if the sheet stores one (set it by dragging the row
   border), otherwise an estimate from the longest line of text (on the
   generous side). Other angles give a warning and stay horizontal.
+- **Alignment:** header text is aligned in Word as in Excel (Format Cells →
+  Alignment → Horizontal / Vertical; *General* = left, Excel's default vertical
+  = bottom). A merged cell uses its top-left cell: *Merge & Center* centres it,
+  a plain merge leaves it on the left, as in Excel. Rotated text is placed
+  where Excel shows it.
 - **Check Word table…** (next to *Export*) shows the header as it will be
-  exported: merged cells, rotated text, column widths in proportion, and a
+  exported: merged cells, alignment, rotated text, column widths in proportion,
+  the table width in Excel and in Word (cm, with the scale factor), both font
+  sizes (with a hint when they differ), and a
   last row naming each column's source and its share of the width (input `*` columns in bold, blank columns in red), plus
   any layout warnings. It re-reads the sheet each time, so you can fix the
   layout in Excel, save, and check again without restarting.
@@ -301,6 +313,13 @@ another `.xlsx` and sheet. Example: `data/layout_example.xlsx` (written by
   chosen layout file must contain the named sheet.
 
 ## Behaviour worth knowing
+
+- **Database age:** the item database must be kept up to date. When its file
+  was last changed more than `max_database_age_days` ago (Settings →
+  *Database age warning*, default 3 days), a red-edged banner says so ("Item
+  database last updated 2026-11-24 14:46, 5 days ago …") and the export
+  summary repeats it. Exporting still works. The age is the file's
+  last-modified time; Settings shows it next to the *Item database* path.
 
 - After an export, **Open document** opens it in the program registered for
   `.docx` (normally Word) and **Open folder** shows it in its folder (on
