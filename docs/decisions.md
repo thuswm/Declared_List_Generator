@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-29 – Document backend layer (0.8.0 step 1)
+- New `dlg/docsource.py`: a `DocumentSource` protocol (`kind`, `name`, `location`, `open() -> python-docx Document`, `write(doc) -> backup or ''`) and `FileSource(path, backup_dir)`, which holds today's file behaviour (checks + open; backup first, then the safe temp-file save). A Word source (step 3) will implement the same protocol.
+- `docread.read_document(source, …)` takes a source (a path still works and becomes a `FileSource`); `DeclaredListDocument` has `name` + `location` instead of `path`. `docgen.update_declared_list` is replaced by the in-memory `replace_items_table(doc, …)`; `save_document` / `backup_file` are now public for the file backend. The export: `source.open()` → `replace_items_table` → `source.write(doc)` (in place) or `save_document(doc, target)` (save as new).
+- Module order avoids a cycle: `docread` ← `docgen` ← `docsource` ← `app`; `read_document` imports `FileSource` lazily only for a plain path.
+- Behaviour change: a document without DLG's table now gives **400** on update (bad input, a `DocReadError`) instead of 500. No other user-visible change.
+
 ## 2026-11-29 – Review view (0.7.0 step 5)
 - `dlg/review.py` → `review_document(doc, table)`: per document row status `ok` / `different` / `unknown` (ID not in the database) plus a separate `duplicate` flag (set on **every** row of a repeated ID; such rows are still compared). Compared: mapped database columns except the ID; skipped: input (`*`), blank and unmatched columns (their headers are listed). Equality on `comparable()` = the export's `clean_text` + strip, so an unchanged item is never "different".
 - `POST /api/review {path}` (local only) → columns, skipped, rows (document values + database values of differing cells), counts. Read-only; the path is added to the session's `documents` so Open document/folder may use it.

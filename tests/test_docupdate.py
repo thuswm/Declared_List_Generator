@@ -126,7 +126,7 @@ def test_document_without_table_is_an_error(client: TestClient, tmp_path: Path) 
     doc.save(path)
     before = Path(path).read_bytes()
     r = client.post("/api/export", json={"selected_ids": ["DL-001"], "document_path": path, "in_place": True})
-    assert r.status_code == 500 and "no declared list table" in r.json()["detail"]
+    assert r.status_code == 400 and "no declared list table" in r.json()["detail"]
     assert Path(path).read_bytes() == before
     assert not (tmp_path / "out" / "backups").exists()
 

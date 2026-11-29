@@ -22,10 +22,11 @@ from dlg.config import (
 )
 from dlg.docgen import (
     DocgenError, OutputLockedError, check_template, column_weights, fill_empty_inputs, generate_declared_list,
-    table_page, update_declared_list,
+    replace_items_table, save_document, table_page,
 )
 from dlg.docmeta import DocumentInfo
 from dlg.docread import DocReadError, read_document
+from dlg.docsource import DocumentSource, FileSource
 from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
@@ -849,23 +850,23 @@ def create_app(
         """
         if not req.selected_ids:
             raise HTTPException(status_code=400, detail="No items selected.")
-        source = None
+        source: DocumentSource | None = None
         if req.document_path.strip():
             require_local(request)  # the path names a file on this computer
-            source = _checked_path(req.document_path, "Document")
-            if not source.is_file():
-                raise HTTPException(status_code=404, detail=f"Document not found: {source}")
-        if source is not None and req.in_place:
-            name, target = source.name, source
-        else:
-            name = output_file_name(req.file_name)
-            target = cfg.output_dir / name
+            path = _checked_path(req.document_path, "Document")
+            if not path.is_file():
+                raise HTTPException(status_code=404, detail=f"Document not found: {path}")
+            source = FileSource(path, backup_dir=cfg.output_dir / "backups")
+        in_place = source is not None and req.in_place
+        # Updating in place writes back to the source; everything else goes to the output folder.
+        name = source.name if in_place else output_file_name(req.file_name)
+        target = None if in_place else cfg.output_dir / name
         table, layout = load_data()
         wanted = set(req.selected_ids)
         unknown = sorted(wanted - {i.id for i in table.items})
         if unknown:
             raise HTTPException(status_code=422, detail=f"Unknown item IDs: {', '.join(unknown)}")
-        if target.exists() and not req.overwrite and not (source is not None and req.in_place):
+        if target is not None and target.exists() and not req.overwrite:
             raise HTTPException(status_code=409, detail=f"{name} already exists in {cfg.output_dir}.")
         items = [i for i in table.with_user_values(req.user_values) if i.id in wanted]
         # Counted even with the setting off, so the user hears about missing input either way.
@@ -880,7 +881,7 @@ def create_app(
             configuration_name=req.configuration_name.strip(), database=cfg.items_file.name,
             id_column=table.id_column, layout=layout.source if layout else "",
         )
-        backup, previous = None, None
+        backup, previous = "", None
         try:
             if source is None:
                 generate_declared_list(
@@ -888,14 +889,20 @@ def create_app(
                     cfg.table_font_size, info,
                 )
             else:
-                backup, previous = update_declared_list(
-                    source, target, table, items, layout, cfg.table_font_size, info, cfg.output_dir / "backups",
-                )
+                doc = source.open()
+                previous = replace_items_table(doc, table, items, layout, cfg.table_font_size, info, source.name)
+                if in_place:
+                    backup = source.write(doc)
+                else:
+                    save_document(doc, target)
+        except DocReadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except OutputLockedError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
         except DocgenError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        documents.add(target.resolve())
+        written = source.location if in_place else str(target)
+        documents.add(Path(written).resolve())
         notes: list[str] = []
         new_name = req.configuration_name.strip()
         if previous is not None and previous.configuration_name != new_name:
@@ -905,11 +912,11 @@ def create_app(
                 f"(it still says '{previous.configuration_name}'); edit it in Word if needed."
             )
         return ExportResponse(
-            path=str(target), file_name=name, count=len(items), warnings=layout.warnings if layout else [],
+            path=written, file_name=name, count=len(items), warnings=layout.warnings if layout else [],
             empty_inputs={k: n for k, n in counts.items() if n},
             empty_input_text=cfg.empty_input_text if cfg.mark_empty_inputs else "",
             database_warning=database_age()[1],
-            backup=str(backup) if backup else "", notes=notes,
+            backup=backup, notes=notes,
         )
 
     @app.post("/api/document/open", response_model=DocumentOpenResponse, dependencies=[Depends(require_local)])
@@ -921,7 +928,7 @@ def create_app(
         path = _checked_path(req.path, "Document")
         table, layout = load_data()
         try:
-            doc = read_document(path, table, layout)
+            doc = read_document(FileSource(path), table, layout)
         except DocReadError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         known = {item.id for item in table.items}
@@ -955,7 +962,7 @@ def create_app(
         path = _checked_path(req.path, "Document")
         table, layout = load_data()
         try:
-            doc = read_document(path, table, layout)
+            doc = read_document(FileSource(path), table, layout)
         except DocReadError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         documents.add(path.resolve())
