@@ -2,6 +2,14 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.7.1] – 2026-11-30
+Fixes from the user's Windows test of 0.7.0.
+- **Browse dialog:** a database, template, layout or output folder that no longer exists opens the dialog at the nearest existing folder (or Home) with a note, instead of "Folder not found" with no way to navigate away.
+- **Open folder** on Windows shows the document in its folder; it opened *Documents* when the path contained spaces.
+- **Open document… / Review…:** if no header identifies the ID column (e.g. the layout renamed it after the export), the column holding known IDs is used, with a warning. Otherwise the error now lists the table's headers.
+- **Column order:** with a table layout, the selection table shows the columns in the Word table's order; database columns not in Word follow (the ID column stays first).
+- README / `start_dlg.bat`: Windows setup uses `python -m venv .venv`. Session files unchanged (`schema_version` 2).
+
 ## [0.7.0] – 2026-11-29
 Open, update and review an existing declared list document. Started before the 0.6.0 Windows check; not yet tried on Windows or in real Word.
 - **Exports carry DLG information:** hidden custom document properties (Word: File → Info → Properties → Advanced → Custom, `DLG.…`: version, session, configuration, database, ID column, layout, Word columns, export time) and the table title "Declared list (DLG)" in its Alt Text. Nothing visible changes; the template's own custom properties are kept.
