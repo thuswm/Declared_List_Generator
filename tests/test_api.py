@@ -48,6 +48,21 @@ def test_get_items(client: TestClient) -> None:
     assert "#Internal note" not in first["values"]
 
 
+def test_columns_follow_the_layout_order(tmp_path: Path) -> None:
+    """With a layout the GUI columns read like the Word table; columns Word does not show come last."""
+    settings = Config(
+        items_file=ROOT / "data" / "items.xlsx",
+        template_file=ROOT / "templates" / "declared_list_template.docx",
+        table_layout_file=ROOT / "data" / "layout_example.xlsx",
+        sessions_dir=tmp_path / "sessions", output_dir=tmp_path / "out", max_database_age_days=0,
+    )
+    body = TestClient(create_app(settings)).get("/api/items").json()
+    # Layout: ID, Name, Supplier, Category, Serial number*, Checked by*; Description is not in Word.
+    assert [c["name"] for c in body["columns"]] == [
+        "ID", "Name", "Supplier", "Category", "Serial number", "Checked by", "Description",
+    ]
+
+
 def test_session_lifecycle(client: TestClient) -> None:
     """Save, list, load, overwrite and delete a session."""
     assert client.get("/api/sessions").json() == []

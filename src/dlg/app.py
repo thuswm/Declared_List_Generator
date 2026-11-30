@@ -28,7 +28,7 @@ from dlg.docmeta import DocumentInfo
 from dlg.docread import DocReadError, read_document
 from dlg.filebrowser import BrowseError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
-from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
+from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
@@ -671,7 +671,9 @@ def create_app(
         table, layout = load_data()
         database_modified, database_warning = database_age()
         return ItemsResponse(
-            source=source().name, id_column=table.id_column, columns=table.columns, items=table.items,
+            source=source().name, id_column=table.id_column,
+            # Same order as the Word table, so the selection reads like the document.
+            columns=columns_in_layout_order(table.columns, layout, table.id_column), items=table.items,
             layout=layout.source if layout else "",
             word_columns=layout.column_labels if layout else table.column_names,
             warnings=layout.warnings if layout else [],
