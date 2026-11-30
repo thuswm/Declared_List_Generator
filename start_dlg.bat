@@ -20,7 +20,7 @@ echo The virtual environment .venv was not found in:
 echo   %~dp0
 echo.
 echo Set it up once from this folder (see README.md, "Setup"):
-echo   py -3 -m venv .venv
+echo   python -m venv .venv
 echo   .venv\Scripts\pip install -e .
 echo.
 pause

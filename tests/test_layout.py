@@ -283,8 +283,9 @@ def test_api_items_and_export_follow_the_layout(tmp_path: Path) -> None:
     body = c.get("/api/items").json()
     assert body["layout"] == "db.xlsx › Word layout"
     assert body["word_columns"] == ["Name", "Volt", "Lot"]
+    # GUI order: the ID (not in Word, so first), the Word columns, then the rest of the database.
     assert [(col["name"], col["user_input"]) for col in body["columns"]] == [
-        ("ID", False), ("Name", False), ("Volt", False), ("Amp", False), ("Lot", True)]
+        ("ID", False), ("Name", False), ("Volt", False), ("Lot", True), ("Amp", False)]
     r = c.post("/api/export", json={"selected_ids": ["P-2"], "file_name": "x",
                                     "user_values": {"P-2": {"Lot": "L7"}}})
     assert r.status_code == 200, r.text

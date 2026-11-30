@@ -11,7 +11,9 @@ the current layout (older exports, or after LibreOffice dropped the caption). It
 
 Columns that cannot be mapped, or whose column the database no longer has,
 are ignored with a warning, so a document stays readable after the layout or
-the database changed.
+the database changed. If none of this finds the ID column (e.g. its header was
+renamed in a layout that has changed since the export), it is recognised by
+its contents: the column whose cells are mostly known item IDs.
 """
 
 from __future__ import annotations
@@ -144,12 +146,25 @@ def read_document(
             warnings.append(f"Column '{header or key}' of the document is no longer in the item database; it is ignored.")
             key = None
         columns.append(DocColumn(header=header, key=key))
+    body = grid[header_rows:]
     if id_column not in [c.key for c in columns]:
-        raise DocReadError(f"The table in {name} has no '{id_column}' column, so its items cannot be identified.")
+        index = _id_column_by_contents(body, {item.id for item in table.items})
+        if index is None:
+            found = ", ".join(f"'{c.header}'" for c in columns if c.header) or "(none)"
+            raise DocReadError(
+                f"The table in {name} has no '{id_column}' column, so its items cannot be identified. "
+                f"Its column headers: {found}. No column holds known {id_column} values either."
+            )
+        column = columns[index]
+        warnings.append(
+            f"Column '{column.header}' was taken as the {id_column} column because it holds known "
+            f"{id_column} values (its header matches neither the table layout nor the database)."
+        )
+        columns[index] = DocColumn(header=column.header, key=id_column)
 
     rows: list[DocRow] = []
     no_id = 0
-    for number, cells in enumerate(grid[header_rows:], start=1):
+    for number, cells in enumerate(body, start=1):
         values = {col.key: text.strip() for col, text in zip(columns, cells) if col.key is not None}
         item_id = values.get(id_column, "")
         if not item_id:
@@ -162,6 +177,33 @@ def read_document(
     if result.duplicate_ids:
         warnings.append(f"IDs listed more than once in the document: {', '.join(result.duplicate_ids)}.")
     return result
+
+
+def _id_column_by_contents(body: list[list[str]], known_ids: set[str]) -> int | None:
+    """Find the column that holds the item IDs by its cell values.
+
+    Last resort when no header maps to the ID column. A column qualifies when
+    at least half of its non-empty cells are known IDs; the one with the most
+    matches wins, ties go to the leftmost column.
+
+    Args:
+        body: Cell texts of the table's data rows (one list per row, one entry
+            per grid column).
+        known_ids: The item IDs of the database.
+
+    Returns:
+        The column index, or None if no column qualifies.
+    """
+    best: int | None = None
+    best_hits = 0
+    width = max((len(row) for row in body), default=0)
+    for index in range(width):
+        values = [row[index].strip() for row in body if index < len(row) and row[index].strip()]
+        hits = sum(value in known_ids for value in values)
+        # Half, not all: rows of items deleted from the database since the export stay unknown.
+        if hits and hits * 2 >= len(values) and hits > best_hits:
+            best, best_hits = index, hits
+    return best
 
 
 def find_items_table(doc: DocumentType, table: ItemTable, layout: TableLayout | None, name: str) -> Table:

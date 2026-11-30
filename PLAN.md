@@ -4,10 +4,10 @@ Keep this file short (about one screen). Details live elsewhere:
 [decisions](docs/decisions.md) · [backlog](docs/backlog.md) · [changelog](CHANGELOG.md) · [archive](docs/archive/) · [README](README.md)
 
 ## Status
-- **Released:** `v0.7.0` (2026-11-29, GitHub pre-release) – open a declared list document, update it in place (with backup) or save as new, review it against the database; exports carry DLG information. Plan: [docs/archive/release-0.7.0-plan.md](docs/archive/release-0.7.0-plan.md).
-- Earlier: `v0.6.0` (2026-11-29, pre-release), `v0.5.0` (2026-11-24, pre-release), `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
-- **Open checks:** user tries 0.7.0 and 0.6.0 (plus the 0.5.0/0.4.0/0.3.0 checks) on Windows and in real Word. The Windows clone must be re-cloned or reset first (history rewritten in 0.6.0). See [backlog](docs/backlog.md).
-- **Next step:** 0.8.0 step 3 (Word backend) – only after the user's Windows/Word check of 0.6.0/0.7.0 (2026-11-30); fixes from it first, as 0.7.x on `main`, merged into `release/0.8.0`. In parallel: user's Windows/Word check of 0.6.0/0.7.0 (2026-11-30) → fixes as 0.7.x on `main`, merged into `release/0.8.0`; COM code (step 3) only after that check.
+- **Released:** `v0.7.1` (2026-11-30, pre-release) – fixes from the user's Windows test of 0.7.0. Plan: [docs/archive/release-0.7.1-plan.md](docs/archive/release-0.7.1-plan.md).
+- Earlier: `v0.7.0` (2026-11-29, pre-release), `v0.6.0` (2026-11-29, pre-release), `v0.5.0` (2026-11-24, pre-release), `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
+- **Open checks:** user tries 0.7.1 on Windows (browse with a missing path, Open folder with spaces in the path, reopening the export that failed, column order), plus the remaining 0.7.0/0.6.0/older checks. See [backlog](docs/backlog.md).
+- **Next step:** 0.8.0 step 3 (Word backend); 0.7.1 is merged into `release/0.8.0`.
 
 ## Release 0.8.0 – plan (approved 2026-11-29)
 Checked-out documents: the declared list document is open (and locked) in MS Word, checked out from any document system, local file or URL. User's choices (2026-11-29): DLG must not depend on the document system; **Open from Word…** lists the documents open in Word; DLG changes the document **in Word and leaves it unsaved**: you review, save and check it in (Word's Undo reverts the change, so no backup file); `pywin32` approved as a **Windows-only** dependency. Each step: implement → test → tick here → log decisions in `docs/decisions.md`.

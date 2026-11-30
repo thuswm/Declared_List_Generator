@@ -526,6 +526,30 @@ def _column_widths(ws: Worksheet, first_col: int, last_col: int) -> list[float]:
     return [widths[c] for c in range(first_col, last_col + 1)]
 
 
+def columns_in_layout_order(columns: list[Column], layout: TableLayout | None, id_column: str) -> list[Column]:
+    """Order columns for the GUI like the Word table.
+
+    The columns of the Word table come first, in the layout's order; the
+    database columns that the Word table does not show follow in database
+    order. The ID column stays first if the Word table does not show it: it
+    names the rows. Without a layout the order is unchanged.
+
+    Args:
+        columns: The item table's columns (database order).
+        layout: The Word table layout (after :func:`apply_layout`), or None.
+        id_column: Name of the ID column.
+
+    Returns:
+        The same columns, reordered.
+    """
+    if layout is None:
+        return list(columns)
+    rank = {key: i for i, key in enumerate(k for k in layout.column_keys if k is not None)}
+    rank.setdefault(id_column, -1)
+    # sorted() is stable, so columns missing from the layout keep their database order.
+    return sorted(columns, key=lambda c: rank.get(c.name, len(rank)))
+
+
 def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, TableLayout]:
     """Merge the layout's columns into the item table shown in the browser.
 

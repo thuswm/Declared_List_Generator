@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dlg.filebrowser import BrowseError, BrowseNotFoundError, list_folder, roots
+from dlg.filebrowser import BrowseError, list_folder, roots
 
 
 @pytest.fixture
@@ -54,10 +54,29 @@ def test_root_has_no_parent() -> None:
     assert list_folder(root, ()).parent is None
 
 
-def test_missing_folder(tmp_path: Path) -> None:
-    """A missing folder raises BrowseNotFoundError."""
-    with pytest.raises(BrowseNotFoundError):
-        list_folder(tmp_path / "nope")
+def test_missing_folder_lists_nearest_existing_parent(tmp_path: Path) -> None:
+    """A moved folder or file lists the closest existing parent with a note, so the user can navigate on."""
+    (tmp_path / "a").mkdir()
+    for missing in (tmp_path / "a" / "gone" / "deeper", tmp_path / "a" / "gone" / "old.docx"):
+        listing = list_folder(missing, (".docx",))
+        assert listing.path == str((tmp_path / "a").resolve())
+        assert listing.parent == str(tmp_path.resolve())
+        assert listing.note.startswith(f"Not found: {missing}.")
+
+
+def test_existing_folder_has_no_note(tmp_path: Path) -> None:
+    """The note is only set for a fallback."""
+    assert list_folder(tmp_path).note == ""
+
+
+def test_missing_drive_lists_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Without any existing parent (a disconnected drive) the home folder is listed."""
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    real_is_dir = Path.is_dir
+    monkeypatch.setattr(Path, "is_dir", lambda self: self == tmp_path or (real_is_dir(self) and tmp_path in self.parents))
+    listing = list_folder("/nowhere/at/all", ())
+    assert listing.path == str(tmp_path.resolve())
+    assert "Not found" in listing.note
 
 
 @pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX permissions; root can read anything")

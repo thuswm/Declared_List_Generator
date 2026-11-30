@@ -143,6 +143,7 @@ td.input-cell { padding: .2rem .4rem; }
 .browse-list button.chosen { background: var(--selected); font-weight: 600; }
 .browse-list .empty { padding: .5rem .7rem; color: var(--muted); }
 .browse-error { color: var(--danger); margin: 0 0 .5rem; }
+.browse-error.note { color: var(--muted); }
 .browse-actions { justify-content: flex-end; }
 .browse-actions .path { margin-right: auto; overflow-wrap: anywhere; }
 
