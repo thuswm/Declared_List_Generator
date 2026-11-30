@@ -8,6 +8,7 @@ desktop (the endpoint is local-only).
 
 from __future__ import annotations
 
+import ntpath
 import os
 import subprocess
 import sys
@@ -20,6 +21,29 @@ Opener = Callable[[Path, bool], None]
 
 class OpenError(Exception):
     """Raised when the operating system cannot open the file or folder."""
+
+
+def explorer_select_command(path: Path) -> str:
+    """Build the Explorer command line that shows a file selected in its folder.
+
+    Explorer parses its own command line and only understands
+    ``/select,"C:\\a b\\file.docx"`` with the quotes around the path. Passed as
+    a list, ``subprocess`` would quote the whole ``"/select,C:\\a b\\..."``
+    argument whenever the path has a space, and Explorer then silently opens
+    the Documents folder instead. So the line is built here and passed as a
+    string (on Windows ``Popen`` uses a string as is). Explorer's exit code is
+    meaningless (1 even on success), so callers do not check it.
+
+    Args:
+        path: The file to select.
+
+    Returns:
+        The complete command line.
+    """
+    # Absolute with backslashes: Explorer does not accept relative paths or forward slashes.
+    # ntpath (not os.path) so the conversion is the same when tested on Linux.
+    target = ntpath.normpath(os.path.abspath(path))
+    return f'explorer /select,"{target}"'
 
 
 def open_path(path: Path, folder: bool, platform: str | None = None) -> None:
@@ -45,9 +69,7 @@ def open_path(path: Path, folder: bool, platform: str | None = None) -> None:
     try:
         if platform.startswith("win"):
             if folder:
-                # One argument "/select,<path>": Explorer parses it itself. Its exit code is
-                # meaningless (1 even on success), so it is not checked.
-                subprocess.Popen(["explorer", f"/select,{path}"])  # noqa: S603,S607
+                subprocess.Popen(explorer_select_command(path))  # noqa: S603,S607
             else:
                 os.startfile(path)  # type: ignore[attr-defined]  # Windows only
         elif platform == "darwin":

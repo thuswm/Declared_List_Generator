@@ -129,6 +129,32 @@ def test_no_id_column_is_an_error(tmp_path: Path) -> None:
         read_document(path, table, None)
 
 
+def test_id_column_found_by_contents_after_layout_renamed_it(tmp_path: Path) -> None:
+    """User's 0.7.0 report: the ID header was renamed and nothing else maps it, so its values identify it."""
+    table, layout = _db()
+    path = _export(tmp_path, table, layout, ["DL-001", "DL-003"], info=False)  # DLG's caption, no DLG.columns
+    # The current layout titles the ID column "Ref." instead of "No.", and "Designation" is gone too.
+    new_layout = _layout_file(tmp_path, [["Ref.", "Title"], ["ID", "Name"]])
+    table2, layout2 = _db(new_layout)
+    doc = read_document(path, table2, layout2)
+    assert doc.ids == ["DL-001", "DL-003"]
+    assert next(c for c in doc.columns if c.header == "No.").key == "ID"
+    assert any("'No.' was taken as the ID column" in w for w in doc.warnings)
+
+
+def test_no_column_with_ids_lists_the_headers(tmp_path: Path) -> None:
+    """When even the contents give no ID column, the error names the headers found."""
+    table, layout = _db()
+    path = _export(tmp_path, table, layout, ["DL-001"], info=False)
+    new_layout = _layout_file(tmp_path, [["Ref.", "Title"], ["ID", "Name"]])
+    table2, layout2 = _db(new_layout)
+    doc = Document(str(path))
+    doc.tables[0].rows[-1].cells[0].text = "XX-999"  # the only ID cell no longer holds a known ID
+    doc.save(str(path))
+    with pytest.raises(DocReadError, match=r"has no 'ID' column.*headers: 'No\.', 'Designation'"):
+        read_document(path, table2, layout2)
+
+
 def test_column_gone_from_database_is_ignored(tmp_path: Path) -> None:
     """A recorded column that the database no longer has is ignored with a warning."""
     table, layout = _db()

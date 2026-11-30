@@ -82,7 +82,6 @@ def test_opener_error_is_reported(tmp_path: Path) -> None:
     ("linux", True, ["xdg-open", "{dir}"]),
     ("darwin", False, ["open", "{file}"]),
     ("darwin", True, ["open", "-R", "{file}"]),
-    ("win32", True, ["explorer", "/select,{file}"]),
 ])
 def test_platform_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, folder: bool,
                            expected: list[str]) -> None:
@@ -92,6 +91,15 @@ def test_platform_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plat
     path = tmp_path / "a.docx"
     open_path(path, folder, platform=platform)
     assert started == [[a.format(file=path, dir=tmp_path) for a in expected]]
+
+
+def test_windows_folder_selects_file_with_quoted_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Explorer gets one command line with only the path quoted (whole-argument quotes open Documents)."""
+    started: list[object] = []
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **kw: started.append(args))
+    monkeypatch.setattr(opener.os.path, "abspath", lambda p: "C:/Users/Ann/My Documents/DLG output/a b.docx")
+    open_path(tmp_path / "a b.docx", True, platform="win32")
+    assert started == [r'explorer /select,"C:\Users\Ann\My Documents\DLG output\a b.docx"']
 
 
 def test_windows_document_uses_startfile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

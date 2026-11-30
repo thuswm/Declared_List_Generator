@@ -48,6 +48,21 @@ def test_get_items(client: TestClient) -> None:
     assert "#Internal note" not in first["values"]
 
 
+def test_columns_follow_the_layout_order(tmp_path: Path) -> None:
+    """With a layout the GUI columns read like the Word table; columns Word does not show come last."""
+    settings = Config(
+        items_file=ROOT / "data" / "items.xlsx",
+        template_file=ROOT / "templates" / "declared_list_template.docx",
+        table_layout_file=ROOT / "data" / "layout_example.xlsx",
+        sessions_dir=tmp_path / "sessions", output_dir=tmp_path / "out", max_database_age_days=0,
+    )
+    body = TestClient(create_app(settings)).get("/api/items").json()
+    # Layout: ID, Name, Supplier, Category, Serial number*, Checked by*; Description is not in Word.
+    assert [c["name"] for c in body["columns"]] == [
+        "ID", "Name", "Supplier", "Category", "Serial number", "Checked by", "Description",
+    ]
+
+
 def test_session_lifecycle(client: TestClient) -> None:
     """Save, list, load, overwrite and delete a session."""
     assert client.get("/api/sessions").json() == []
@@ -326,7 +341,9 @@ def test_browse_endpoint(local: tuple[TestClient, Path], tmp_path: Path) -> None
     assert [f["name"] for f in body["files"]] == ["db.xlsx"]
     assert body["roots"][0]["name"] == "Home"
     assert c.get("/api/fs", params={"path": str(tmp_path), "files": "false"}).json()["files"] == []
-    assert c.get("/api/fs", params={"path": str(tmp_path / "missing")}).status_code == 404
+    # A setting pointing at a moved file opens the dialog nearby instead of failing.
+    missing = c.get("/api/fs", params={"path": str(tmp_path / "missing" / "old.xlsx")}).json()
+    assert missing["path"] == str(tmp_path.resolve()) and missing["note"].startswith("Not found")
 
 
 def test_change_id_column(local: tuple[TestClient, Path], tmp_path: Path) -> None:
