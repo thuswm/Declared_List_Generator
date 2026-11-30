@@ -3,6 +3,10 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-11-30 – Windows feedback fixes (0.7.1)
+- Windows setup in README and `start_dlg.bat` uses `python -m venv` (user's choice) instead of the `py` launcher; README says to tick *Add python.exe to PATH*, else `python` may open the Microsoft Store.
+- Browse dialog: a path that does not exist (moved database/template, disconnected drive) no longer fails with 404 (which left the dialog without a listing, so Up and Go to… were dead). `list_folder` lists the nearest existing parent, else Home, and sets `Listing.note`, shown in the dialog in muted text. `BrowseNotFoundError` removed.
+
 ## 2026-11-29 – Review view (0.7.0 step 5)
 - `dlg/review.py` → `review_document(doc, table)`: per document row status `ok` / `different` / `unknown` (ID not in the database) plus a separate `duplicate` flag (set on **every** row of a repeated ID; such rows are still compared). Compared: mapped database columns except the ID; skipped: input (`*`), blank and unmatched columns (their headers are listed). Equality on `comparable()` = the export's `clean_text` + strip, so an unchanged item is never "different".
 - `POST /api/review {path}` (local only) → columns, skipped, rows (document values + database values of differing cells), counts. Read-only; the path is added to the session's `documents` so Open document/folder may use it.

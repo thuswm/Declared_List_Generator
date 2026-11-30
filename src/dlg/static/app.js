@@ -1337,6 +1337,7 @@ function openBrowse({ title, files, ext = '.xlsx', start, shortcuts = [], select
  */
 async function navigate(path) {
   el.browseError.hidden = true;
+  el.browseError.classList.remove('note');
   try {
     const q = new URLSearchParams({ path, files: String(browse.files), ext: browse.ext });
     const listing = await api(`/api/fs?${q}`);
@@ -1350,6 +1351,12 @@ async function navigate(path) {
     el.browseRoots.replaceChildren(new Option('Go to…', ''),
       ...[...browse.shortcuts, ...listing.roots].map((r) => new Option(r.name, r.path)));
     renderBrowseList(listing);
+    if (listing.note) {
+      // The path (e.g. a moved database) is gone: say so, but stay usable in the nearest folder.
+      el.browseError.textContent = listing.note;
+      el.browseError.classList.add('note');
+      el.browseError.hidden = false;
+    }
   } catch (err) {
     el.browseError.textContent = err.message;
     el.browseError.hidden = false;

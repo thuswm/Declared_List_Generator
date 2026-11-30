@@ -6,6 +6,7 @@ Source of truth for ideas not in the current release plan. The user keeps a priv
 - **0.8.0 – checked-out document workflow:** today DLG writes a document on disk. In the second workflow the document is checked out (e.g. from a document management system) and open in MS Word, so DLG must find open Word documents (COM interface) and read or write the table there. Windows only, and it needs `pywin32` → ask before adding it.
 
 ## Future ideas
+- **WYSIWYG table layout editor** (user's 0.7.0 feedback, 2026-11-30): edit the Word table layout in the GUI (headers, merges, widths) and place database columns into it; save the layout in an open format (e.g. JSON), not Excel. Would replace the layout sheet + *Check Word table…* loop.
 - **Analysis versions** (user's notes): keep track of different configurations tried during development, which model produced which outcome, plus an overview of each configuration/concept with key data.
 - **Session library follow-ups** (after the user's try-out of 0.3.0): should plain Save write back to the folder the session was loaded from? Is the folder dialog the right way to pick the Save to… target? Open single `.json` session files directly (dropped from 0.3.0).
 - **Merge several sessions** into one selection (user finds it interesting, wants to think it through first: conflicts in user values, configuration name, order).

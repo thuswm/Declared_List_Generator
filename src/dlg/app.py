@@ -26,7 +26,7 @@ from dlg.docgen import (
 )
 from dlg.docmeta import DocumentInfo
 from dlg.docread import DocReadError, read_document
-from dlg.filebrowser import BrowseError, BrowseNotFoundError, Listing, list_folder
+from dlg.filebrowser import BrowseError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, load_layout
 from dlg.models import Column, Item, ItemTable, Session
@@ -1190,8 +1190,6 @@ def create_app(
             raise HTTPException(status_code=400, detail=f"Cannot browse for {ext} files.")
         try:
             return list_folder(path or None, (ext,) if files else ())
-        except BrowseNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
         except BrowseError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 

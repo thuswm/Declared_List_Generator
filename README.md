@@ -23,10 +23,11 @@ python3 -m venv .venv
 ### Windows (PowerShell or Command Prompt)
 
 Install Python from [python.org](https://www.python.org/downloads/windows/)
-(it includes the `py` launcher). Then:
+and tick *Add python.exe to PATH* in the installer (otherwise `python` may start
+the Microsoft Store instead). Then:
 
 ```bat
-py -3 -m venv .venv
+python -m venv .venv
 .venv\Scripts\pip install -e ".[dev]"
 .venv\Scripts\python tools\make_examples.py
 ```

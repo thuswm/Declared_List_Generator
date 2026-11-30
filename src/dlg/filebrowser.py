@@ -19,10 +19,6 @@ class BrowseError(Exception):
     """Raised when a folder cannot be listed."""
 
 
-class BrowseNotFoundError(BrowseError):
-    """Raised when the requested folder does not exist."""
-
-
 @dataclass
 class Entry:
     """One folder or file in a listing.
@@ -46,6 +42,8 @@ class Listing:
         dirs: Sub-folders, sorted by name (case-insensitive).
         files: Files with an accepted extension, sorted by name.
         roots: Starting points (home folder, drives or ``/``).
+        note: Set when the requested path does not exist and a nearby
+            folder is listed instead; '' otherwise.
     """
 
     path: str
@@ -53,6 +51,7 @@ class Listing:
     dirs: list[Entry] = field(default_factory=list)
     files: list[Entry] = field(default_factory=list)
     roots: list[Entry] = field(default_factory=list)
+    note: str = ""
 
 
 def roots(platform: str | None = None) -> list[Entry]:
@@ -99,32 +98,55 @@ def _is_hidden(entry: os.DirEntry[str]) -> bool:
     return bool(attributes & stat.FILE_ATTRIBUTE_HIDDEN)
 
 
+def _nearest_folder(path: Path) -> Path:
+    """Return the closest existing folder at or above a path, else the home folder.
+
+    A setting can point at a file or folder that was moved, renamed or lives
+    on a drive that is not connected; the dialog then starts nearby instead of
+    failing, so the user can still navigate away.
+
+    Args:
+        path: The requested file or folder (may not exist).
+
+    Returns:
+        The path itself if it is a folder, else its nearest existing parent,
+        else the home folder (e.g. a disconnected drive).
+    """
+    for candidate in (path, *path.parents):
+        if candidate.is_dir():
+            return candidate
+    return Path.home()
+
+
 def list_folder(path: str | Path | None, extensions: tuple[str, ...] = (".xlsx",)) -> Listing:
     """List the sub-folders and matching files of a folder.
 
     Args:
         path: Folder to list. Empty/None means the home folder; a file means
             the folder containing it (so the dialog opens at the current file).
+            A path that does not exist lists its nearest existing parent
+            folder (or the home folder) and sets ``Listing.note``.
         extensions: Lower-case file extensions to list; empty lists no files.
 
     Returns:
         The listing.
 
     Raises:
-        BrowseNotFoundError: If the folder does not exist.
         BrowseError: If the folder cannot be read (e.g. no permission).
     """
-    folder = Path(path).expanduser() if path else Path.home()
-    if folder.is_file():
-        folder = folder.parent
+    requested = Path(path).expanduser() if path else Path.home()
+    folder = requested.parent if requested.is_file() else requested
+    note = ""
     if not folder.is_dir():
-        raise BrowseNotFoundError(f"Folder not found: {folder}")
+        folder = _nearest_folder(folder)
+        note = f"Not found: {requested}. Showing {folder.resolve()} instead."
     folder = folder.resolve()
 
     listing = Listing(
         path=str(folder),
         parent=str(folder.parent) if folder.parent != folder else None,
         roots=roots(),
+        note=note,
     )
     try:
         with os.scandir(folder) as it:

@@ -326,7 +326,9 @@ def test_browse_endpoint(local: tuple[TestClient, Path], tmp_path: Path) -> None
     assert [f["name"] for f in body["files"]] == ["db.xlsx"]
     assert body["roots"][0]["name"] == "Home"
     assert c.get("/api/fs", params={"path": str(tmp_path), "files": "false"}).json()["files"] == []
-    assert c.get("/api/fs", params={"path": str(tmp_path / "missing")}).status_code == 404
+    # A setting pointing at a moved file opens the dialog nearby instead of failing.
+    missing = c.get("/api/fs", params={"path": str(tmp_path / "missing" / "old.xlsx")}).json()
+    assert missing["path"] == str(tmp_path.resolve()) and missing["note"].startswith("Not found")
 
 
 def test_change_id_column(local: tuple[TestClient, Path], tmp_path: Path) -> None:
