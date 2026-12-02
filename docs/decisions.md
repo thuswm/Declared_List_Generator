@@ -3,6 +3,14 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Plan for the 0.7.1 feedback (0.9.0, approved)
+- Order: finish 0.8.0 (Word backend) first; the feedback features become 0.9.0.
+- Combined cells: written in the layout mapping cell as `A + B`; the values are joined with a **line break**, and empty values are skipped. An exact database column name that contains ` + ` wins over the combination.
+- Pull-down options for input columns are defined **in the mode file** and edited in DLG's GUI (not in an Excel sheet). Per column: *only these values* (drop-down) or suggestions (free text allowed).
+- "Default values" in a mode file = **pre-filled input values** for newly selected items, not settings defaults. Font size, TBD text, etc. stay personal settings.
+- Mode file format: JSON (like the session files; a future WYSIWYG layout can live there too). An empty field falls back to the personal setting.
+- The user's "document review mode" idea is already covered by *Review…* (0.7.0).
+
 ## 2026-11-30 – Windows feedback fixes (0.7.1)
 - Windows setup in README and `start_dlg.bat` uses `python -m venv` (user's choice) instead of the `py` launcher; README says to tick *Add python.exe to PATH*, else `python` may open the Microsoft Store.
 - Browse dialog: a path that does not exist (moved database/template, disconnected drive) no longer fails with 404 (which left the dialog without a listing, so Up and Go to… were dead). `list_folder` lists the nearest existing parent, else Home, and sets `Listing.note`, shown in the dialog in muted text. `BrowseNotFoundError` removed.
