@@ -99,12 +99,20 @@ def is_dlg_table(table: Table) -> bool:
     return caption is not None and caption.get(qn("w:val")) == TABLE_CAPTION
 
 
-def write_info(doc: DocumentType, info: DocumentInfo) -> None:
-    """Store ``info`` as custom document properties, keeping the template's own ones.
+#: Format of ``DLG.exported`` (``vt:filetime``, UTC).
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def info_properties(info: DocumentInfo) -> dict[str, tuple[str, str]]:
+    """Encode ``info`` as DLG's custom properties.
 
     Args:
-        doc: Document being exported.
         info: What to record; ``exported`` defaults to now (UTC).
+
+    Returns:
+        Property name without the ``DLG.`` prefix → (``vt`` type, text), in
+        writing order. Empty values are left out (Word never writes empty
+        properties; :func:`read_info` treats a missing one as '').
     """
     values: dict[str, tuple[str, str]] = {
         "version": ("lpwstr", info.version),
@@ -113,12 +121,32 @@ def write_info(doc: DocumentType, info: DocumentInfo) -> None:
         "database": ("lpwstr", info.database),
         "id_column": ("lpwstr", info.id_column),
         "layout": ("lpwstr", info.layout),
-        "exported": ("filetime", (info.exported or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")),
+        "exported": ("filetime", (info.exported or datetime.now(timezone.utc)).strftime(TIME_FORMAT)),
     }
     if info.columns is not None:
         # JSON keeps names with commas and the blank (null) columns intact.
         values["columns"] = ("lpwstr", json.dumps(info.columns, ensure_ascii=False))
+    return {name: value for name, value in values.items() if value[1]}
 
+
+def write_info(doc: DocumentType, info: DocumentInfo) -> None:
+    """Store ``info`` as custom document properties, keeping the template's own ones.
+
+    Args:
+        doc: Document being exported.
+        info: What to record; ``exported`` defaults to now (UTC).
+    """
+    write_properties(doc, info_properties(info))
+
+
+def write_properties(doc: DocumentType, values: dict[str, tuple[str, str]]) -> None:
+    """Replace the document's ``DLG.*`` custom properties, keeping all others.
+
+    Args:
+        doc: The document.
+        values: Property name without the prefix → (``vt`` type, text), as
+            from :func:`info_properties`.
+    """
     part = _custom_part(doc)
     root = etree.fromstring(part.blob) if part is not None else etree.Element(
         f"{{{_CUSTOM_NS}}}Properties", nsmap={None: _CUSTOM_NS, "vt": _VT_NS})
@@ -126,8 +154,6 @@ def write_info(doc: DocumentType, info: DocumentInfo) -> None:
         if (prop.get("name") or "").startswith(PREFIX):
             root.remove(prop)  # replaced below: a template may carry an older export's values
     for name, (vt_type, value) in values.items():
-        if not value:
-            continue  # Word never writes empty properties; read_info treats a missing one as ''
         prop = etree.SubElement(root, f"{{{_CUSTOM_NS}}}property", fmtid=_FMTID, name=PREFIX + name)
         etree.SubElement(prop, f"{{{_VT_NS}}}{vt_type}").text = value
     # Property IDs must be unique and start at 2 (0 and 1 are reserved).
@@ -165,6 +191,20 @@ def read_info(doc: DocumentType) -> DocumentInfo | None:
         for prop in root
         if (prop.get("name") or "").startswith(PREFIX)
     }
+    return info_from_properties(raw)
+
+
+def info_from_properties(raw: dict[str, str]) -> DocumentInfo | None:
+    """Decode DLG's custom properties (the inverse of :func:`info_properties`).
+
+    Args:
+        raw: Property name without the ``DLG.`` prefix → text; the export
+            time in :data:`TIME_FORMAT`.
+
+    Returns:
+        The recorded information, or None if ``raw`` is empty. Unreadable
+        values are left empty.
+    """
     if not raw:
         return None
     info = DocumentInfo(**{k: raw.get(k, "") for k in (
@@ -176,7 +216,7 @@ def read_info(doc: DocumentType) -> DocumentInfo | None:
     except json.JSONDecodeError:
         pass  # e.g. cut short by hand-editing: the reader then matches columns by header text
     try:
-        info.exported = datetime.strptime(raw.get("exported", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        info.exported = datetime.strptime(raw.get("exported", ""), TIME_FORMAT).replace(tzinfo=timezone.utc)
     except ValueError:
         pass
     return info
