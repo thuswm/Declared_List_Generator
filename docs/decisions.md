@@ -3,6 +3,14 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – GUI for documents open in Word (0.8.0 step 4)
+- `GET /api/info` has `word` (pywin32 on Windows, or a test `word_connect`); app.js shows *Open from Word…* only then. Whether Word is *running* is only asked when the dialog opens.
+- `GET /api/word/documents` (local only) → name, location, read-only flag; 503 with the reason when Word is not running, 404 when Word cannot be used at all. `create_app(word_connect=…)` injects a fake Word for tests.
+- One flag instead of new endpoints: `word: true` on `/api/document/open` and `/api/review` (`path` = Word's location, not checked as a file path), `document_in_word: true` on `/api/export`. With `in_place` the export updates the document in Word; the response has `in_word: true`, `backup: ''`. *Save as new file* reads from Word and writes a file to the output folder as before. A Word location is **not** added to the `/api/open` allow-list (it may be a URL; Word already shows it), and the GUI hides *Open document*/*Open folder* after an update in Word.
+- Read-only documents are listed (marked "read-only"): they can be opened and reviewed; *Update in Word* then gives the 423 "check it out" message. Closed in Word meanwhile → 400 "no longer open in Word".
+- GUI texts: *Editing: <name> (in Word)*, button *Update in Word* (tooltip: unsaved, Undo reverts), status "Updated <name> in Word (n items) – review, save and check it in." The review hint says *Update in Word* for a Word document.
+- Not clicked through in a real browser here (no browser driver on this machine; a headless screenshot runs before the page's scripts load). Checked: API against a server with the fake Word, JS syntax, markup test. **User check:** the dialog and the whole flow on Windows with real Word.
+
 ## 2026-12-02 – Word backend (0.8.0 step 3)
 - `dlg/wordsource.py`: `available()` (Windows + `pywin32` importable), `list_documents()` → `WordDocument(name, location = FullName (path or URL), read_only)`, and `WordSource(location)` implementing the `DocumentSource` protocol (`kind = "word"`). Every entry point takes a `connect` function (returns a Word `Application`); tests pass a fake (`tests/fakeword.py`), the default attaches to the running Word (`GetActiveObject`). No Word running / no pywin32 → `WordUnavailableError` (a `DocReadError`; in `write` a `DocgenError`).
 - **COM per call:** each operation does `CoInitialize` → work → `CoUninitialize` (`_with_word`); COM objects live only inside the work function, nothing COM-related is returned or stored (a `WordSource` keeps just the location). On failure the traceback frames are cleared before uninitialising, so they do not keep Word objects alive. COM errors become DLG errors with Word's own text (`com_error.excepinfo[2]`).

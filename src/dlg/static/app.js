@@ -36,7 +36,8 @@ const state = {
   exportedFile: '', // file name of the last export (for Open document / Open folder)
   exportedPath: '', // its full path (it may be an updated document outside the output folder)
   dirty: false, // selection changed since last load/save
-  // Declared list document being worked on ({path, file_name, exported, version}); null when none.
+  // Declared list document being worked on ({path, file_name, word, exported, version}); null when none.
+  // With word: true it is a document open in MS Word, and path is Word's location (path or URL).
   document: null,
 };
 
@@ -74,6 +75,8 @@ const el = {
   layoutTable: $('layout-table'), layoutWarnings: $('layout-warnings'), layoutError: $('layout-error'),
   layoutClose: $('layout-close'),
   libraryDelete: $('library-delete'), libraryClose: $('library-close'), libraryLoad: $('library-load'),
+  wordOpenBtn: $('word-open-btn'), wordDialog: $('word-dialog'), wordRows: $('word-rows'), wordEmpty: $('word-empty'),
+  wordError: $('word-error'), wordRefresh: $('word-refresh'), wordCancel: $('word-cancel'), wordOpen: $('word-open'),
 };
 
 /**
@@ -544,7 +547,7 @@ function chooseDocument() {
     title: 'Open a declared list document (.docx)',
     files: true,
     ext: '.docx',
-    start: state.document?.path || output,
+    start: (!state.document?.word && state.document?.path) || output,
     shortcuts: output ? [{ name: 'Output folder', path: output }] : [],
     selectLabel: 'Open document',
     onChoose: (path) => openDocument(path),
@@ -555,11 +558,12 @@ function chooseDocument() {
  * Read a document's table back into the selection, typed values and configuration name.
  * The session name recorded in the document is only put in the field: saving asks before
  * overwriting a session of that name, as for any new session.
- * @param {string} path Full path of the .docx file.
+ * @param {string} path Full path of the .docx file, or the location of a document open in Word.
+ * @param {boolean} [word] The document is open in MS Word.
  */
-async function openDocument(path) {
+async function openDocument(path, word = false) {
   try {
-    const doc = await sendJson('/api/document/open', 'POST', { path });
+    const doc = await sendJson('/api/document/open', 'POST', { path, word });
     state.selected = new Set(doc.selected_ids);
     state.userValues = doc.user_values;
     state.sessionName = '';
@@ -572,7 +576,9 @@ async function openDocument(path) {
     el.fileName.value = doc.file_name.replace(/\.docx$/i, '');
     state.fileNameEdited = true; // the document's own name, not a suggestion
     el.fileNameReset.disabled = false;
-    state.document = { path: doc.path, file_name: doc.file_name, exported: doc.exported, version: doc.version };
+    state.document = {
+      path: doc.path, file_name: doc.file_name, word: doc.word, exported: doc.exported, version: doc.version,
+    };
     renderDocument();
     renderCurrent();
     renderRows();
@@ -584,11 +590,69 @@ async function openDocument(path) {
     }
     if (!doc.version) notes.push('The document is older than DLG 0.7.0: enter the configuration name if needed.');
     notes.push(...doc.warnings);
-    showStatus([`Opened ${doc.file_name} (${n} item${n === 1 ? '' : 's'}).`, ...notes].join(' '),
+    const where = doc.word ? ' from Word' : '';
+    showStatus([`Opened ${doc.file_name}${where} (${n} item${n === 1 ? '' : 's'}).`, ...notes].join(' '),
       doc.unknown_ids.length || doc.warnings.length ? 'warn' : 'ok');
   } catch (err) {
     showStatus(err.message, 'error');
   }
+}
+
+/** Location of the document highlighted in the "Open from Word" dialog ('' if none). */
+let wordChosen = '';
+
+/** "Open from Word…": list the documents open in Word and let the user pick one. */
+function chooseWordDocument() {
+  if (!confirmDiscard()) return;
+  el.wordDialog.showModal();
+  refreshWordDocuments();
+}
+
+/** Ask the server which documents are open in Word and show them. */
+async function refreshWordDocuments() {
+  wordChosen = '';
+  el.wordOpen.disabled = true;
+  el.wordError.hidden = true;
+  el.wordRows.replaceChildren();
+  el.wordEmpty.hidden = false;
+  el.wordEmpty.textContent = 'Asking Word…';
+  let docs;
+  try {
+    docs = (await api('/api/word/documents')).documents;
+  } catch (err) {
+    el.wordEmpty.hidden = true;
+    el.wordError.textContent = err.message;
+    el.wordError.hidden = false;
+    return;
+  }
+  for (const doc of docs) {
+    const tr = document.createElement('tr');
+    tr.dataset.location = doc.location;
+    tr.tabIndex = 0;
+    tr.title = doc.location;
+    // Read-only documents can be opened and reviewed; Update in Word then explains why it cannot write.
+    tr.append(make('td', doc.name), make('td', doc.location), make('td', doc.read_only ? 'read-only' : '', 'muted'));
+    el.wordRows.append(tr);
+  }
+  el.wordEmpty.hidden = docs.length > 0;
+  el.wordEmpty.textContent = 'No documents are open in Word. Open (check out) the document in Word, then Refresh.';
+}
+
+/**
+ * Highlight a document in the "Open from Word" dialog.
+ * @param {string} location Its location.
+ */
+function chooseWordRow(location) {
+  wordChosen = location;
+  for (const tr of el.wordRows.children) tr.classList.toggle('chosen', tr.dataset.location === location);
+  el.wordOpen.disabled = !location;
+}
+
+/** Open the highlighted Word document and close the dialog. */
+function openWordChoice() {
+  if (!wordChosen) return;
+  el.wordDialog.close();
+  openDocument(wordChosen, true);
 }
 
 /** Last review result from the server (re-rendered when "Only rows with differences" changes). */
@@ -597,7 +661,7 @@ let lastReview = null;
 /** Review the open document, or choose a document to review. */
 function startReview() {
   if (state.document) {
-    reviewDocument(state.document.path);
+    reviewDocument(state.document.path, state.document.word);
     return;
   }
   const output = state.savedSettings?.output_dir || '';
@@ -614,9 +678,10 @@ function startReview() {
 
 /**
  * Compare a document's table with the database and show the result.
- * @param {string} path Full path of the .docx file.
+ * @param {string} path Full path of the .docx file, or the location of a document open in Word.
+ * @param {boolean} [word] The document is open in MS Word.
  */
-async function reviewDocument(path) {
+async function reviewDocument(path, word = false) {
   lastReview = null;
   el.reviewTable.replaceChildren();
   el.reviewWarnings.replaceChildren();
@@ -626,7 +691,7 @@ async function reviewDocument(path) {
   el.reviewSummary.textContent = 'Reading…';
   el.reviewDialog.showModal();
   try {
-    lastReview = await sendJson('/api/review', 'POST', { path });
+    lastReview = await sendJson('/api/review', 'POST', { path, word });
     renderReview();
   } catch (err) {
     el.reviewSummary.textContent = '';
@@ -679,7 +744,8 @@ function renderReview() {
   const skipped = review.skipped.length ? ` Not compared: ${review.skipped.join(', ')} (typed or blank columns).` : '';
   let fix = '';
   if (problems && state.document?.path === review.path) {
-    fix = `Update ${review.file_name} rewrites the table from the database (typed values are kept; `
+    const action = state.document.word ? 'Update in Word' : `Update ${review.file_name}`;
+    fix = `${action} rewrites the table from the database (typed values are kept; `
       + 'IDs not in the database are left out).';
   } else if (problems) {
     fix = 'To fix the document: Open document…, then Update.';
@@ -706,12 +772,21 @@ function renderDocument() {
   const doc = state.document;
   el.docRow.hidden = !doc;
   el.exportNewBtn.hidden = !doc;
-  el.exportBtn.textContent = doc ? `Update ${doc.file_name}` : 'Export Word document';
-  el.exportBtn.title = doc
-    ? `Write the new table into ${doc.file_name}; the rest of the document stays. A backup is made first.`
-    : '';
-  if (!doc) return;
-  el.docName.textContent = `Editing: ${doc.file_name}`;
+  if (!doc) {
+    el.exportBtn.textContent = 'Export Word document';
+    el.exportBtn.title = '';
+    return;
+  }
+  if (doc.word) {
+    el.exportBtn.textContent = 'Update in Word';
+    el.exportBtn.title = `Put the new table into ${doc.file_name} in Word; the rest stays. The document is `
+      + "not saved: review it, save it and check it in. Word's Undo reverts the change.";
+  } else {
+    el.exportBtn.textContent = `Update ${doc.file_name}`;
+    el.exportBtn.title = `Write the new table into ${doc.file_name}; the rest of the document stays. `
+      + 'A backup is made first.';
+  }
+  el.docName.textContent = `Editing: ${doc.file_name}${doc.word ? ' (in Word)' : ''}`;
   const exported = doc.exported ? `Exported ${doc.exported}${doc.version ? ` by DLG ${doc.version}` : ''}` : '';
   el.docName.title = [doc.path, exported].filter(Boolean).join('\n');
 }
@@ -1000,6 +1075,27 @@ function bindLibraryEvents() {
   el.libraryBtn.addEventListener('click', openLibrary);
   el.docOpenBtn.addEventListener('click', chooseDocument);
   el.docCloseBtn.addEventListener('click', closeDocument);
+  el.wordOpenBtn.addEventListener('click', chooseWordDocument);
+  el.wordRefresh.addEventListener('click', refreshWordDocuments);
+  el.wordCancel.addEventListener('click', () => el.wordDialog.close());
+  el.wordOpen.addEventListener('click', openWordChoice);
+  el.wordRows.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr');
+    if (tr) chooseWordRow(tr.dataset.location);
+  });
+  el.wordRows.addEventListener('dblclick', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr) return;
+    chooseWordRow(tr.dataset.location);
+    openWordChoice();
+  });
+  el.wordRows.addEventListener('keydown', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    chooseWordRow(tr.dataset.location);
+    if (e.key === 'Enter') openWordChoice();
+  });
   el.reviewBtn.addEventListener('click', startReview);
   el.reviewOnly.addEventListener('change', renderReview);
   el.reviewClose.addEventListener('click', () => el.reviewDialog.close());
@@ -1086,6 +1182,7 @@ async function exportDocument(asNew = false) {
     session_name: el.sessionName.value.trim(),
     overwrite: false,
     document_path: doc ? doc.path : '',
+    document_in_word: Boolean(doc?.word),
     in_place: inPlace,
   };
   try {
@@ -1104,10 +1201,21 @@ async function exportDocument(asNew = false) {
       layoutWarningText(result.warnings), result.database_warning, ...result.notes].filter(Boolean);
     showDatabaseAge(result.database_warning);
     const items = `${result.count} item${result.count === 1 ? '' : 's'}`;
-    const done = inPlace
-      ? `Updated ${result.path} (${items}).${result.backup ? ` Backup of the previous version: ${result.backup}.` : ''}`
-      : `Saved ${items} to ${result.path}.`;
+    let done;
+    if (result.in_word) {
+      done = `Updated ${result.file_name} in Word (${items}) – review, save and check it in.`;
+    } else if (inPlace) {
+      done = `Updated ${result.path} (${items}).${result.backup ? ` Backup of the previous version: ${result.backup}.` : ''}`;
+    } else {
+      done = `Saved ${items} to ${result.path}.`;
+    }
     showStatus([done, ...notes].join(' '), notes.length ? 'warn' : 'ok');
+    if (result.in_word) {
+      // Word already shows the document, and its location may be a URL: nothing to open here.
+      el.openDoc.hidden = true;
+      el.openFolder.hidden = true;
+      return;
+    }
     state.exportedFile = result.file_name;
     state.exportedPath = result.path;
     el.openDoc.title = `Open ${result.file_name} in Word`;
@@ -1589,13 +1697,14 @@ async function loadItems() {
   return unknown;
 }
 
-/** Show the app version in the header, so the user can see which version the browser runs. */
-async function showVersion() {
+/** Show the app version in the header, and offer *Open from Word…* when Word can be used. */
+async function showInfo() {
   try {
     const info = await api('/api/info');
     el.version.textContent = `v${info.version}`;
+    el.wordOpenBtn.hidden = !info.word;
   } catch {
-    // Cosmetic only; errors from the real requests are reported by them.
+    // The version is cosmetic and Open from Word stays hidden; real requests report their own errors.
   }
 }
 
@@ -1603,7 +1712,7 @@ async function showVersion() {
 async function init() {
   bindEvents();
   suggestName();
-  showVersion(); // not awaited: the header text is cosmetic
+  showInfo(); // not awaited: the header text is cosmetic
   // Settings first and independently: if the database path is wrong, they are how to fix it.
   await loadSettings();
   try {
