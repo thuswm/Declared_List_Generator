@@ -67,3 +67,16 @@ def test_header_has_version_and_file_name_has_reset(tmp_path: Path) -> None:
     """The page has the elements app.js fills/binds for step 1 of 0.3.0."""
     html = TestClient(create_app(Config(sessions_dir=tmp_path))).get("/").text
     assert 'id="version"' in html and 'id="file-name-reset"' in html
+
+
+def test_open_from_word_is_hidden_until_the_server_offers_it(tmp_path: Path) -> None:
+    """The button starts hidden (app.js shows it when /api/info says word); its dialog exists."""
+    html = TestClient(create_app(Config(sessions_dir=tmp_path))).get("/").text
+    assert 'id="word-open-btn"' in html
+    button = html[html.index('id="word-open-btn"'):]
+    assert " hidden>" in button[:button.index(">") + 1]
+    for element in ("word-dialog", "word-rows", "word-empty", "word-error", "word-refresh", "word-cancel", "word-open"):
+        assert f'id="{element}"' in html, element
+    js = TestClient(create_app(Config(sessions_dir=tmp_path))).get("/app.js").text
+    for element in ("word-open-btn", "word-dialog", "word-rows", "word-open"):
+        assert f"$('{element}')" in js, element

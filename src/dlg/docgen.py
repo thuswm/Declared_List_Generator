@@ -31,7 +31,7 @@ from docx.table import Table, _Cell, _Row
 from docx.text.paragraph import Paragraph
 
 from dlg.docmeta import DocumentInfo, mark_table, read_info, write_info
-from dlg.docread import DocReadError, find_items_table
+from dlg.docread import find_items_table
 from dlg.layout import HeaderCell, TableLayout
 from dlg.models import Item, ItemTable
 
@@ -196,10 +196,10 @@ def generate_declared_list(
             no items were given, or the file cannot be written.
     """
     doc = build_document(template_path, columns, items, configuration_name, layout, font_size, info)
-    return _save(doc, Path(output_path))
+    return save_document(doc, Path(output_path))
 
 
-def _save(doc: DocumentType, out: Path) -> Path:
+def save_document(doc: DocumentType, out: Path) -> Path:
     """Save a document via a temporary file next to the target, then move it into place.
 
     Args:
@@ -230,54 +230,44 @@ def _save(doc: DocumentType, out: Path) -> Path:
     return out
 
 
-def update_declared_list(
-    source_path: str | Path,
-    output_path: str | Path,
+def replace_items_table(
+    doc: DocumentType,
     item_table: ItemTable,
     items: Sequence[Item],
     layout: TableLayout | None = None,
     font_size: float = 0,
     info: DocumentInfo | None = None,
-    backup_dir: str | Path | None = None,
-) -> tuple[Path | None, DocumentInfo | None]:
-    """Replace the items table of an existing declared list document, keeping everything else.
+    name: str = "the document",
+) -> DocumentInfo | None:
+    """Replace the items table of an opened declared list document, keeping everything else.
 
-    The new table goes where the old one was and takes the page width of that
+    Works in memory on any document source (see :mod:`dlg.docsource`). The
+    new table goes where the old one was and takes the page width of that
     section. Other paragraphs, tables, sections, headers and footers are not
-    touched; neither is the configuration name in the body text (it was filled
-    in at the first export). Updating the file in place first copies it to
-    ``backup_dir``.
+    touched; neither is the configuration name in the body text (it was
+    filled in at the first export).
 
     Args:
-        source_path: The document to update.
-        output_path: Where to write the result: ``source_path`` to update in
-            place, another file to save the updated document as new.
+        doc: The opened document, changed in place.
         item_table: The current item database (columns, ID column).
         items: Items to list, in order.
         layout: The current Word table layout; None for the automatic table.
         font_size: Font size (pt) for the table; 0 keeps the document's Normal size.
         info: What to record in the document's custom properties.
-        backup_dir: Folder for the backup copy, used when updating in place.
+        name: Document name for messages.
 
     Returns:
-        ``(backup file or None if none was made, DLG information the document
-        had before; None for exports older than 0.7.0)``.
+        The DLG information the document had before (None for exports older than 0.7.0).
 
     Raises:
-        OutputLockedError: If the target cannot be replaced (open in Word).
-        DocgenError: If the document cannot be read, has no declared list
-            table, or the backup or result cannot be written.
+        DocReadError: If the document has no declared list table.
+        DocgenError: If the item database has no columns.
     """
-    source, out = Path(source_path), Path(output_path)
     keys: Sequence[str | None] = item_table.column_names if layout is None else layout.column_keys
     if not keys:
         raise DocgenError("The item database has no columns to export.")
-    doc = _open_template(source)
     previous = read_info(doc)
-    try:
-        old = find_items_table(doc, item_table, layout, source.name)
-    except DocReadError as exc:
-        raise DocgenError(str(exc)) from exc
+    old = find_items_table(doc, item_table, layout, name)
 
     section = doc.sections[_section_index(doc, old._tbl)]
     table = _build_table(doc, items, keys, _text_width(section), layout)
@@ -290,15 +280,10 @@ def update_declared_list(
     old._tbl.getparent().remove(old._tbl)
     if info is not None:
         write_info(doc, info if info.columns is not None else replace(info, columns=list(keys)))
-
-    backup = None
-    if backup_dir is not None and out.resolve() == source.resolve():
-        backup = _backup(source, Path(backup_dir))
-    _save(doc, out)
-    return backup, previous
+    return previous
 
 
-def _backup(path: Path, folder: Path) -> Path:
+def backup_file(path: Path, folder: Path) -> Path:
     """Copy a document to the backup folder under a time-stamped name.
 
     Args:

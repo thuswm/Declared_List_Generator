@@ -33,6 +33,9 @@ python -m venv .venv
 ```
 
 Use double quotes around `".[dev]"`: Command Prompt does not understand single quotes.
+On Windows this also installs `pywin32`, which DLG needs to work on documents
+open in MS Word (*Open from Word…*). After updating from a version before 0.8.0,
+run the `pip install` line again to get it.
 
 ## Run
 
@@ -191,6 +194,20 @@ browsing only work from the computer running the tool.
      and blank columns are skipped (named below the table). Values count as
      equal when they differ only in leading/trailing spaces or line endings.
      To fix a document: open it and **Update** it.
+   - **Open from Word…** (Windows only) works on a document that is open in
+     MS Word, e.g. checked out from a document management system or opened
+     from SharePoint. DLG does not need to know where it came from: it lists
+     the documents open in Word (name, path or URL, *read-only*), and opening
+     one works like **Open document…**. The panel shows **Editing: <name> (in
+     Word)** and the export button reads **Update in Word**: the new table and
+     the hidden `DLG.…` properties are put into the document **in Word**, as a
+     single Undo step ("DLG: update declared list"), and the document is **not
+     saved**. Check it in Word, save it and check it in as usual; Word's Undo
+     reverts DLG's change, so no backup file is made. A read-only document (not
+     checked out) can be opened and reviewed but not updated. **Review…** works
+     on it too, and **Save as new file** writes an updated copy to the output
+     folder. If Word is not running, or the document was closed meanwhile, DLG
+     says so. Only shown when `pywin32` is installed.
 3. Check the **File name** (suggested from the configuration name, else the
    session name; `.docx` is added) and click **Export Word document**. The
    file is written to the output folder (created if needed) and the full path

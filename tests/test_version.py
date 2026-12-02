@@ -29,7 +29,7 @@ def test_version_comes_from_pyproject() -> None:
 def test_api_info_returns_the_version(tmp_path: Path) -> None:
     """The GUI header gets the version from ``GET /api/info``."""
     r = TestClient(create_app(Config(sessions_dir=tmp_path))).get("/api/info")
-    assert r.status_code == 200 and r.json() == {"version": pyproject_version()}
+    assert r.status_code == 200 and r.json() == {"version": pyproject_version(), "word": False}  # no pywin32 here
 
 
 def test_falls_back_to_installed_metadata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

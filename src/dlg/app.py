@@ -22,10 +22,11 @@ from dlg.config import (
 )
 from dlg.docgen import (
     DocgenError, OutputLockedError, check_template, column_weights, fill_empty_inputs, generate_declared_list,
-    table_page, update_declared_list,
+    replace_items_table, save_document, table_page,
 )
 from dlg.docmeta import DocumentInfo
 from dlg.docread import DocReadError, read_document
+from dlg.docsource import DocumentSource, FileSource
 from dlg.filebrowser import BrowseError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
@@ -34,6 +35,8 @@ from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
 from dlg.sessions import WINDOWS_RESERVED_NAMES, SessionError, SessionNotFoundError, SessionStore
 from dlg.sources.excel import ExcelItemSource, ItemSourceError
+from dlg import wordsource
+from dlg.wordsource import WordSource, WordUnavailableError
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 #: Characters Windows does not allow in file names (checked on every platform so a
@@ -152,9 +155,12 @@ class InfoResponse(BaseModel):
 
     Attributes:
         version: Application version from ``pyproject.toml``.
+        word: Documents open in MS Word can be used (Windows with pywin32);
+            the GUI then offers *Open from Word…*.
     """
 
     version: str
+    word: bool = False
 
 
 class ItemsResponse(BaseModel):
@@ -312,21 +318,50 @@ class LibraryResponse(BaseModel):
 
 
 class DocumentOpenRequest(BaseModel):
-    """Body of ``POST /api/document/open``.
+    """Body of ``POST /api/document/open`` and ``POST /api/review``.
 
     Attributes:
-        path: Full path of a declared list document (.docx) on this computer.
+        path: Full path of a declared list document (.docx) on this computer,
+            or with ``word`` the location (path or URL) of a document open in Word.
+        word: Read the document from MS Word instead of a file.
     """
 
-    path: str = Field(min_length=1, max_length=1000)
+    path: str = Field(min_length=1, max_length=2000)
+    word: bool = False
+
+
+class WordDocumentInfo(BaseModel):
+    """A document open in MS Word (``GET /api/word/documents``).
+
+    Attributes:
+        name: Word's name for it.
+        location: Full path or URL; pass it as ``path`` with ``word`` set.
+        read_only: Open read-only (e.g. not checked out): it can be read and
+            reviewed, but not updated.
+    """
+
+    name: str
+    location: str
+    read_only: bool
+
+
+class WordDocumentsResponse(BaseModel):
+    """Response of ``GET /api/word/documents``.
+
+    Attributes:
+        documents: The documents open in Word, in Word's order.
+    """
+
+    documents: list[WordDocumentInfo]
 
 
 class DocumentOpenResponse(BaseModel):
     """A declared list document read back into a selection (``POST /api/document/open``).
 
     Attributes:
-        path: The document's full path.
+        path: The document's full path (in Word: its path or URL).
         file_name: Its file name.
+        word: The document is open in MS Word (read from there, updated there).
         selected_ids: IDs in the document's table that the database has, in document order.
         unknown_ids: IDs in the table that the database no longer has.
         user_values: Values of input (``*``) columns per item ID; cells holding
@@ -340,6 +375,7 @@ class DocumentOpenResponse(BaseModel):
 
     path: str
     file_name: str
+    word: bool = False
     selected_ids: list[str]
     unknown_ids: list[str]
     user_values: dict[str, dict[str, str]]
@@ -473,6 +509,9 @@ class ExportRequest(BaseModel):
         overwrite: Replace an existing file of that name (otherwise 409).
         document_path: Declared list document to update instead of starting
             from the template ('' = template). Local requests only.
+        document_in_word: ``document_path`` is the location of a document
+            open in MS Word; it is read from Word, and ``in_place`` updates it
+            in Word (unsaved, one Undo step) instead of writing a file.
         in_place: Write the update back into ``document_path`` (after a
             backup) instead of to ``file_name`` in the output folder.
     """
@@ -483,7 +522,8 @@ class ExportRequest(BaseModel):
     configuration_name: str = Field(default="", max_length=500)
     session_name: str = Field(default="", max_length=200)
     overwrite: bool = False
-    document_path: str = Field(default="", max_length=1000)
+    document_path: str = Field(default="", max_length=2000)
+    document_in_word: bool = False
     in_place: bool = False
 
 
@@ -502,6 +542,7 @@ class ExportResponse(BaseModel):
         database_warning: Warning when the item database is older than the
             limit ('' if not); the document was still written.
         backup: Backup copy made before updating a document in place ('' if none).
+        in_word: The document was updated in MS Word and is not saved yet.
         notes: Other things to know about the written document.
     """
 
@@ -513,6 +554,7 @@ class ExportResponse(BaseModel):
     empty_input_text: str = ""
     database_warning: str = ""
     backup: str = ""
+    in_word: bool = False
     notes: list[str] = Field(default_factory=list)
 
 
@@ -572,6 +614,7 @@ def create_app(
     config_path: Path | None = None,
     on_shutdown: Callable[[], None] | None = None,
     opener: Opener = open_path,
+    word_connect: wordsource.Connect | None = None,
 ) -> FastAPI:
     """Build the FastAPI application.
 
@@ -584,6 +627,9 @@ def create_app(
             None disables the Exit endpoint (no server to stop).
         opener: Opens a document or its folder on the desktop (injectable so
             tests do not start real programs).
+        word_connect: Returns the MS Word application object; None for the
+            running Word, when pywin32 is available. Given (tests), documents
+            open in "Word" are always offered.
 
     Returns:
         The configured application.
@@ -592,6 +638,7 @@ def create_app(
     # Documents opened or written by this run: the only full paths /api/open accepts.
     documents: set[Path] = set()
     app = FastAPI(title="Declared List Generator", version=get_version())
+    word_available = word_connect is not None or wordsource.available()
 
     @app.middleware("http")
     async def no_cache(request: Request, call_next: Callable) -> Response:
@@ -663,7 +710,7 @@ def create_app(
     @app.get("/api/info", response_model=InfoResponse)
     def get_info() -> InfoResponse:
         """Return facts about the running application (shown in the GUI header)."""
-        return InfoResponse(version=app.version)
+        return InfoResponse(version=app.version, word=word_available)
 
     @app.get("/api/items", response_model=ItemsResponse)
     def get_items() -> ItemsResponse:
@@ -838,36 +885,68 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return Response(status_code=204)
 
+    def word_source(location: str) -> WordSource:
+        """Return the source for a document open in Word (404 when Word cannot be used here)."""
+        if not word_available:
+            raise HTTPException(status_code=404, detail="Documents open in Word need Windows with pywin32.")
+        return WordSource(location.strip(), word_connect)
+
+    def document_source(path: str, word: bool) -> DocumentSource:
+        """Return the source for a document named by the GUI: a file, or a document open in Word."""
+        if word:
+            return word_source(path)
+        return FileSource(_checked_path(path, "Document"))
+
+    @app.get("/api/word/documents", response_model=WordDocumentsResponse, dependencies=[Depends(require_local)])
+    def word_documents() -> WordDocumentsResponse:
+        """List the documents open in MS Word (local only: it is this computer's Word).
+
+        503 when Word is not running.
+        """
+        if not word_available:
+            raise HTTPException(status_code=404, detail="Documents open in Word need Windows with pywin32.")
+        try:
+            docs = wordsource.list_documents(word_connect)
+        except WordUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return WordDocumentsResponse(documents=[
+            WordDocumentInfo(name=d.name, location=d.location, read_only=d.read_only) for d in docs])
+
     @app.post("/api/export", response_model=ExportResponse)
     def export(req: ExportRequest, request: Request) -> ExportResponse:
         """Write the declared list .docx for the selected items.
 
         From the template to the output folder, or, with ``document_path``,
         into an opened declared list document: back into that file
-        (``in_place``, after a backup in ``<output folder>/backups``) or as a
-        new file in the output folder. Rows follow database order (not click
+        (``in_place``, after a backup in ``<output folder>/backups``), into
+        the document in Word (``document_in_word`` + ``in_place``: unsaved,
+        no backup, Word's Undo reverts it) or as a new file in the output folder. Rows follow database order (not click
         order) so the output is stable. A file in the output folder is only
         replaced when ``overwrite`` is set (409 otherwise), so the GUI can ask first.
         """
         if not req.selected_ids:
             raise HTTPException(status_code=400, detail="No items selected.")
-        source = None
+        source: DocumentSource | None = None
         if req.document_path.strip():
-            require_local(request)  # the path names a file on this computer
-            source = _checked_path(req.document_path, "Document")
-            if not source.is_file():
-                raise HTTPException(status_code=404, detail=f"Document not found: {source}")
-        if source is not None and req.in_place:
-            name, target = source.name, source
-        else:
-            name = output_file_name(req.file_name)
-            target = cfg.output_dir / name
+            require_local(request)  # the path names a file (or the Word) of this computer
+            if req.document_in_word:
+                source = word_source(req.document_path)
+            else:
+                path = _checked_path(req.document_path, "Document")
+                if not path.is_file():
+                    raise HTTPException(status_code=404, detail=f"Document not found: {path}")
+                source = FileSource(path, backup_dir=cfg.output_dir / "backups")
+        in_place = source is not None and req.in_place
+        in_word = in_place and source.kind == "word"
+        # Updating in place writes back to the source; everything else goes to the output folder.
+        name = source.name if in_place else output_file_name(req.file_name)
+        target = None if in_place else cfg.output_dir / name
         table, layout = load_data()
         wanted = set(req.selected_ids)
         unknown = sorted(wanted - {i.id for i in table.items})
         if unknown:
             raise HTTPException(status_code=422, detail=f"Unknown item IDs: {', '.join(unknown)}")
-        if target.exists() and not req.overwrite and not (source is not None and req.in_place):
+        if target is not None and target.exists() and not req.overwrite:
             raise HTTPException(status_code=409, detail=f"{name} already exists in {cfg.output_dir}.")
         items = [i for i in table.with_user_values(req.user_values) if i.id in wanted]
         # Counted even with the setting off, so the user hears about missing input either way.
@@ -882,7 +961,7 @@ def create_app(
             configuration_name=req.configuration_name.strip(), database=cfg.items_file.name,
             id_column=table.id_column, layout=layout.source if layout else "",
         )
-        backup, previous = None, None
+        backup, previous = "", None
         try:
             if source is None:
                 generate_declared_list(
@@ -890,14 +969,21 @@ def create_app(
                     cfg.table_font_size, info,
                 )
             else:
-                backup, previous = update_declared_list(
-                    source, target, table, items, layout, cfg.table_font_size, info, cfg.output_dir / "backups",
-                )
+                doc = source.open()
+                previous = replace_items_table(doc, table, items, layout, cfg.table_font_size, info, source.name)
+                if in_place:
+                    backup = source.write(doc)
+                else:
+                    save_document(doc, target)
+        except DocReadError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except OutputLockedError as exc:
             raise HTTPException(status_code=423, detail=str(exc)) from exc
         except DocgenError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        documents.add(target.resolve())
+        written = source.location if in_place else str(target)
+        if not in_word:  # a Word location may be a URL; Word itself shows the document
+            documents.add(Path(written).resolve())
         notes: list[str] = []
         new_name = req.configuration_name.strip()
         if previous is not None and previous.configuration_name != new_name:
@@ -907,23 +993,23 @@ def create_app(
                 f"(it still says '{previous.configuration_name}'); edit it in Word if needed."
             )
         return ExportResponse(
-            path=str(target), file_name=name, count=len(items), warnings=layout.warnings if layout else [],
+            path=written, file_name=name, count=len(items), warnings=layout.warnings if layout else [],
             empty_inputs={k: n for k, n in counts.items() if n},
             empty_input_text=cfg.empty_input_text if cfg.mark_empty_inputs else "",
             database_warning=database_age()[1],
-            backup=str(backup) if backup else "", notes=notes,
+            backup=backup, in_word=in_word, notes=notes,
         )
 
     @app.post("/api/document/open", response_model=DocumentOpenResponse, dependencies=[Depends(require_local)])
     def open_declared_list(req: DocumentOpenRequest) -> DocumentOpenResponse:
         """Read a declared list document back into a selection, typed values and configuration name.
 
-        Local only: the path names any file on this computer.
+        Local only: the path names any file on this computer (or a document in its Word).
         """
-        path = _checked_path(req.path, "Document")
+        source = document_source(req.path, req.word)
         table, layout = load_data()
         try:
-            doc = read_document(path, table, layout)
+            doc = read_document(source, table, layout)
         except DocReadError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         known = {item.id for item in table.items}
@@ -937,13 +1023,14 @@ def create_app(
             values = {k: row.values[k] for k in inputs if row.values.get(k, "") not in ("", placeholder)}
             if values:
                 user_values[row.id] = values
-        documents.add(path.resolve())
+        if isinstance(source, FileSource):
+            documents.add(source.path.resolve())
         info = doc.info
         exported = ""
         if info is not None and info.exported is not None:
             exported = info.exported.astimezone().strftime(DATE_FORMAT)
         return DocumentOpenResponse(
-            path=str(path), file_name=path.name,
+            path=source.location, file_name=source.name, word=req.word,
             selected_ids=[i for i in doc.ids if i in known], unknown_ids=[i for i in doc.ids if i not in known],
             user_values=user_values,
             configuration_name=info.configuration_name if info else "",
@@ -953,17 +1040,21 @@ def create_app(
 
     @app.post("/api/review", response_model=ReviewResponse, dependencies=[Depends(require_local)])
     def review(req: DocumentOpenRequest) -> ReviewResponse:
-        """Compare a declared list document's table with the item database (local only: reads a local file)."""
-        path = _checked_path(req.path, "Document")
+        """Compare a declared list document's table with the item database.
+
+        Local only: it reads a local file, or a document open in this computer's Word.
+        """
+        source = document_source(req.path, req.word)
         table, layout = load_data()
         try:
-            doc = read_document(path, table, layout)
+            doc = read_document(source, table, layout)
         except DocReadError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        documents.add(path.resolve())
+        if isinstance(source, FileSource):
+            documents.add(source.path.resolve())
         result = review_document(doc, table)
         return ReviewResponse(
-            path=str(path), file_name=path.name,
+            path=source.location, file_name=source.name,
             columns=[ReviewColumnInfo(key=c.key, header=c.header) for c in result.columns],
             skipped=result.skipped,
             rows=[ReviewRowInfo(number=r.number, id=r.id, status=r.status, duplicate=r.duplicate,

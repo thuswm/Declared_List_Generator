@@ -171,6 +171,8 @@ td.input-cell { padding: .2rem .4rem; }
 .library-table tbody tr { cursor: pointer; }
 .library-table tbody tr:hover { background: color-mix(in srgb, var(--selected) 50%, transparent); }
 .library-table tbody tr.chosen { background: var(--selected); }
+.word-wrap th { padding: .35rem .5rem; font-weight: 600; }
+.word-wrap { height: 14rem; }
 .library-empty { padding: .5rem .7rem; margin: 0; }
 
 /* Word table check dialog. */

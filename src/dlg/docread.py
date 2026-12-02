@@ -20,8 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from docx import Document
 from docx.document import Document as DocumentType
 from docx.oxml.ns import qn
 from docx.table import Table
@@ -29,6 +29,9 @@ from docx.table import Table
 from dlg.docmeta import DocumentInfo, is_dlg_table, read_info
 from dlg.layout import TableLayout
 from dlg.models import ItemTable
+
+if TYPE_CHECKING:
+    from dlg.docsource import DocumentSource
 
 
 class DocReadError(Exception):
@@ -69,7 +72,8 @@ class DeclaredListDocument:
     """A declared list read from a Word document.
 
     Attributes:
-        path: The document file.
+        name: Short name of the document (e.g. its file name).
+        location: Its full path or URL.
         info: DLG information from the document's properties; None for
             exports older than 0.7.0.
         columns: The table's columns, in order.
@@ -77,7 +81,8 @@ class DeclaredListDocument:
         warnings: Problems that did not stop the reading.
     """
 
-    path: Path
+    name: str
+    location: str
     info: DocumentInfo | None
     columns: list[DocColumn]
     rows: list[DocRow]
@@ -95,11 +100,14 @@ class DeclaredListDocument:
         return list(dict.fromkeys(r.id for r in self.rows if r.id in seen or seen.add(r.id)))
 
 
-def read_document(path: str | Path, table: ItemTable, layout: TableLayout | None) -> DeclaredListDocument:
+def read_document(
+    source: DocumentSource | str | Path, table: ItemTable, layout: TableLayout | None
+) -> DeclaredListDocument:
     """Read the declared list table of a Word document.
 
     Args:
-        path: The .docx file.
+        source: Where the document comes from (see :mod:`dlg.docsource`); a
+            path is read as a file.
         table: The current item database (columns and ID column).
         layout: The current Word table layout; None for the automatic table.
 
@@ -107,28 +115,26 @@ def read_document(path: str | Path, table: ItemTable, layout: TableLayout | None
         The table's columns and rows, mapped to the current item keys.
 
     Raises:
-        DocReadError: If the file cannot be read, has no declared list table,
-            or the table has no column for the item IDs.
+        DocReadError: If the document cannot be read, has no declared list
+            table, or the table has no column for the item IDs.
     """
-    path = Path(path)
-    if path.suffix.lower() != ".docx":
-        raise DocReadError(f"Not a Word document (.docx): {path.name}")
-    if not path.is_file():
-        raise DocReadError(f"Document not found: {path}")
-    try:
-        doc = Document(str(path))
-    except Exception as exc:  # python-docx raises several types for bad packages
-        raise DocReadError(f"Cannot read {path.name}: {exc}") from exc
+    if isinstance(source, (str, Path)):
+        # Imported here: docsource builds on docgen, which builds on this module.
+        from dlg.docsource import FileSource
+
+        source = FileSource(Path(source))
+    doc = source.open()
+    name = source.name
 
     info = read_info(doc)
     id_column = table.id_column
-    word_table = find_items_table(doc, table, layout, path.name)
+    word_table = find_items_table(doc, table, layout, name)
     header_rows = _header_row_count(word_table)
     warnings: list[str] = []
     if header_rows == 0:
         # Header marks lost (e.g. edited in another program): assume DLG's one-row minimum.
         header_rows = 1
-        warnings.append(f"{path.name}: no header rows are marked in the table; the first row is taken as the header.")
+        warnings.append(f"{name}: no header rows are marked in the table; the first row is taken as the header.")
     grid = [[cell.text for cell in row.cells] for row in word_table.rows]
     headers = [text.strip() for text in grid[header_rows - 1]]
 
@@ -146,7 +152,7 @@ def read_document(path: str | Path, table: ItemTable, layout: TableLayout | None
         if index is None:
             found = ", ".join(f"'{c.header}'" for c in columns if c.header) or "(none)"
             raise DocReadError(
-                f"The table in {path.name} has no '{id_column}' column, so its items cannot be identified. "
+                f"The table in {name} has no '{id_column}' column, so its items cannot be identified. "
                 f"Its column headers: {found}. No column holds known {id_column} values either."
             )
         column = columns[index]
@@ -167,7 +173,7 @@ def read_document(path: str | Path, table: ItemTable, layout: TableLayout | None
         rows.append(DocRow(number=number, id=item_id, values=values))
     if no_id:
         warnings.append(f"{no_id} row(s) of the table have no {id_column} and were skipped.")
-    result = DeclaredListDocument(path=path, info=info, columns=columns, rows=rows, warnings=warnings)
+    result = DeclaredListDocument(name=name, location=source.location, info=info, columns=columns, rows=rows, warnings=warnings)
     if result.duplicate_ids:
         warnings.append(f"IDs listed more than once in the document: {', '.join(result.duplicate_ids)}.")
     return result

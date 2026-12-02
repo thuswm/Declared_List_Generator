@@ -1,6 +1,6 @@
 [project]
 name = "dlg"
-version = "0.7.1"
+version = "0.8.0"
 description = "Declared List Generator"
 requires-python = ">=3.11"
 dependencies = [
@@ -9,6 +9,8 @@ dependencies = [
     "pydantic>=2",
     "openpyxl",
     "python-docx",
+    "lxml",  # used directly (flat OPC conversion); also a python-docx dependency
+    "pywin32; sys_platform == 'win32'",  # documents open in MS Word (COM)
 ]
 
 [project.optional-dependencies]

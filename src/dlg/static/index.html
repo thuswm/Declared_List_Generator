@@ -110,6 +110,7 @@
         <span class="label-gap"></span>
         <button id="library-btn" type="button">Session library…</button>
         <button id="doc-open-btn" type="button" title="Read the selection, typed values and configuration name back from a declared list document">Open document…</button>
+        <button id="word-open-btn" type="button" title="Work on a document that is open in MS Word, e.g. checked out from a document system" hidden>Open from Word…</button>
         <button id="review-btn" type="button" title="Compare a declared list document's table with the item database (the open document, else choose one)">Review…</button>
       </div>
       <div id="doc-row" class="row" hidden>
@@ -195,6 +196,26 @@
       <button id="library-delete" type="button" class="danger" disabled>Delete</button>
       <button id="library-close" type="button">Close</button>
       <button id="library-load" type="button" class="accent" disabled>Load</button>
+    </div>
+  </dialog>
+
+  <!-- Documents open in MS Word (Windows): choose one to work on. -->
+  <dialog id="word-dialog" class="library-dialog" aria-labelledby="word-title">
+    <h2 id="word-title">Open from Word</h2>
+    <p class="muted small">Documents open in Word. DLG changes the document in Word and leaves it unsaved:
+      you review it, save it and check it in. Word's Undo reverts DLG's change.</p>
+    <div class="library-wrap word-wrap">
+      <table class="library-table">
+        <thead><tr><th>Name</th><th>Location</th><th></th></tr></thead>
+        <tbody id="word-rows"></tbody>
+      </table>
+      <p id="word-empty" class="muted library-empty" hidden></p>
+    </div>
+    <p id="word-error" class="browse-error" role="alert" hidden></p>
+    <div class="row browse-actions">
+      <button id="word-refresh" type="button">Refresh</button>
+      <button id="word-cancel" type="button">Cancel</button>
+      <button id="word-open" type="button" class="accent" disabled>Open</button>
     </div>
   </dialog>
 
