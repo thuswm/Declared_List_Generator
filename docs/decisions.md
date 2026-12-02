@@ -3,6 +3,10 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Release 0.8.0
+- `pyproject.toml`: `pywin32; sys_platform == 'win32'` (approved as Windows-only), and `lxml` listed explicitly because `flatopc`, `docmeta` and `wordsource` import it directly (it already came with python-docx). Existing Windows installs need `pip install -e .` again; README says so.
+- Released as a pre-release: real Word behaviour is unchecked (open checks in the backlog).
+
 ## 2026-12-02 – GUI for documents open in Word (0.8.0 step 4)
 - `GET /api/info` has `word` (pywin32 on Windows, or a test `word_connect`); app.js shows *Open from Word…* only then. Whether Word is *running* is only asked when the dialog opens.
 - `GET /api/word/documents` (local only) → name, location, read-only flag; 503 with the reason when Word is not running, 404 when Word cannot be used at all. `create_app(word_connect=…)` injects a fake Word for tests.

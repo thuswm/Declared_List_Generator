@@ -2,6 +2,14 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.8.0] – 2026-12-02
+Checked-out documents: work on a declared list document that is open in MS Word. Tested with a stand-in for Word only; not yet tried in real Word.
+- **Open from Word…** (Session panel, Windows with `pywin32`) lists the documents open in Word – local files and documents checked out from a document system or SharePoint (path or URL) – and opens one like *Open document…*: selection, typed values, configuration and session name. The panel shows *Editing: <name> (in Word)*.
+- **Update in Word** puts the new table and DLG's document properties into the document in Word, as one Undo step ("DLG: update declared list"), and leaves it **unsaved**: review, save and check it in yourself. No backup file (Word's Undo reverts the change). Only DLG's table is replaced; the rest of the document is not touched.
+- **Review…** and **Save as new file** work on a document open in Word too.
+- Clear messages when Word is not running, the document was closed in Word, it is read-only (not checked out), or its tables changed in Word during the update.
+- New dependency on Windows only: `pywin32` (installed by `pip install -e .`). Linux/macOS unchanged. Session files unchanged (`schema_version` 2).
+
 ## [0.7.1] – 2026-11-30
 Fixes from the user's Windows test of 0.7.0.
 - **Browse dialog:** a database, template, layout or output folder that no longer exists opens the dialog at the nearest existing folder (or Home) with a note, instead of "Folder not found" with no way to navigate away.
