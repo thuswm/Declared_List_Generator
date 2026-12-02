@@ -31,6 +31,7 @@ from dlg.filebrowser import BrowseError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
+from dlg.modes import effective_settings
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
 from dlg.sessions import WINDOWS_RESERVED_NAMES, SessionError, SessionNotFoundError, SessionStore
@@ -180,6 +181,8 @@ class ItemsResponse(BaseModel):
         database_modified: Last-modified time of the item database file,
             ``YYYY-MM-DD HH:MM`` (local).
         database_warning: Warning when the database is older than the limit ('' if not).
+        mode: Name of the mode in use ('' = personal settings only).
+        mode_warning: Why the selected mode is not used ('' if it is, or none is selected).
     """
 
     source: str
@@ -191,6 +194,8 @@ class ItemsResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     database_modified: str = ""
     database_warning: str = ""
+    mode: str = ""
+    mode_warning: str = ""
 
 
 class LayoutColumnInfo(BaseModel):
@@ -654,11 +659,21 @@ def create_app(
         response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
+    def current() -> Config:
+        """Return the settings in use: the personal ones with the active mode's on top.
+
+        Read afresh on every call: the settings can change at runtime, and a
+        shared mode file may be edited by someone else. ``cfg`` itself stays
+        the personal settings (what the Settings panel shows and saves).
+        """
+        return effective_settings(cfg).config
+
     def source() -> ExcelItemSource:
         """Return the item source for the *current* settings (they can change at runtime)."""
+        now = current()
         # The layout sheet never holds the data when it lives in the database workbook.
-        skip = cfg.table_layout_sheet if cfg.table_layout_file is None else None
-        return ExcelItemSource(cfg.items_file, id_column=cfg.id_column, skip_sheet=skip)
+        skip = now.table_layout_sheet if now.table_layout_file is None else None
+        return ExcelItemSource(now.items_file, id_column=now.id_column, skip_sheet=skip)
 
     def load_data() -> tuple[ItemTable, TableLayout | None]:
         """Read the item database and the Word table layout (fresh each call).
@@ -670,12 +685,13 @@ def create_app(
         Raises:
             HTTPException: 500 if the database or the layout sheet cannot be used.
         """
+        now = current()
         try:
             table = source().load()
-            if cfg.table_layout_file is None:
-                layout = load_layout(cfg.items_file, cfg.table_layout_sheet, required=False)
+            if now.table_layout_file is None:
+                layout = load_layout(now.items_file, now.table_layout_sheet, required=False)
             else:
-                layout = load_layout(cfg.table_layout_file, cfg.table_layout_sheet, required=True)
+                layout = load_layout(now.table_layout_file, now.table_layout_sheet, required=True)
             return apply_layout(table, layout) if layout else (table, None)
         except ItemSourceError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -684,7 +700,7 @@ def create_app(
 
     def store() -> SessionStore:
         """Return the session store for the *current* user library (it can change at runtime)."""
-        return SessionStore(cfg.sessions_dir)
+        return SessionStore(current().sessions_dir)
 
     def load_table() -> ItemTable:
         """Read the item database with the layout's columns (fresh each call so file edits show up).
@@ -703,7 +719,7 @@ def create_app(
         Returns:
             ``(YYYY-MM-DD HH:MM or '', warning or '')``.
         """
-        modified = file_modified(cfg.items_file)
+        modified = file_modified(current().items_file)
         date = modified.strftime(DATE_FORMAT) if modified else ""
         return date, stale_warning(modified, cfg.max_database_age_days)
 
@@ -717,6 +733,7 @@ def create_app(
         """Return all selectable items."""
         table, layout = load_data()
         database_modified, database_warning = database_age()
+        settings = effective_settings(cfg)
         return ItemsResponse(
             source=source().name, id_column=table.id_column,
             # Same order as the Word table, so the selection reads like the document.
@@ -725,6 +742,7 @@ def create_app(
             word_columns=layout.column_labels if layout else table.column_names,
             warnings=layout.warnings if layout else [],
             database_modified=database_modified, database_warning=database_warning,
+            mode=settings.mode_name, mode_warning=settings.warning,
         )
 
     @app.get("/api/layout", response_model=LayoutResponse)
@@ -746,7 +764,7 @@ def create_app(
             cells, weights = layout.cells, layout.widths
             header_rows, source, warnings = layout.header_rows, layout.source, list(layout.warnings)
         try:
-            word_width, word_font = table_page(cfg.template_file, cfg.table_font_size)
+            word_width, word_font = table_page(current().template_file, cfg.table_font_size)
         except DocgenError:
             word_width = word_font = None  # the export reports template problems itself
         excel_font = layout.header_font_size if layout else None
@@ -850,7 +868,7 @@ def create_app(
             if not path.is_dir():
                 raise HTTPException(status_code=404, detail=f"Session folder not found: {path}")
         else:
-            path = cfg.sessions_dir
+            path = current().sessions_dir
         result = SessionStore(path).scan()
         return LibraryResponse(
             folder=str(path),
@@ -958,14 +976,14 @@ def create_app(
             items = filled
         info = DocumentInfo(
             version=app.version, session_name=req.session_name.strip(),
-            configuration_name=req.configuration_name.strip(), database=cfg.items_file.name,
+            configuration_name=req.configuration_name.strip(), database=current().items_file.name,
             id_column=table.id_column, layout=layout.source if layout else "",
         )
         backup, previous = "", None
         try:
             if source is None:
                 generate_declared_list(
-                    cfg.template_file, table.column_names, items, target, req.configuration_name.strip(), layout,
+                    current().template_file, table.column_names, items, target, req.configuration_name.strip(), layout,
                     cfg.table_font_size, info,
                 )
             else:

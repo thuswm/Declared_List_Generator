@@ -65,6 +65,9 @@ class Config:
         id_column: Header of the item-database column holding the unique item IDs.
         max_database_age_days: Warn when the item database file is older
             than this many days; 0 turns the check off.
+        modes_dir: Folder holding the mode files (see :mod:`dlg.modes`), e.g.
+            on a network drive; None (``""``) when not set.
+        active_mode: Name of the mode in use ('' = none: these settings alone).
         host: Interface the server binds to (localhost: no authentication).
         port: Port the server listens on.
     """
@@ -81,6 +84,8 @@ class Config:
     output_dir: Path = field(default_factory=lambda: _default_path("output"))
     id_column: str = "ID"
     max_database_age_days: int = 3
+    modes_dir: Path | None = None
+    active_mode: str = ""
     host: str = "127.0.0.1"
     port: int = 8000
 
@@ -147,9 +152,10 @@ def empty_input_text_problem(text: str) -> str | None:
 
 _PATH_KEYS = (
     "items_file", "template_file", "sessions_dir", "global_sessions_dir", "output_dir", "table_layout_file",
+    "modes_dir",
 )
 #: Path settings that may be unset (``""`` in the file, None in memory).
-_OPTIONAL_PATH_KEYS = ("global_sessions_dir", "table_layout_file")
+_OPTIONAL_PATH_KEYS = ("global_sessions_dir", "table_layout_file", "modes_dir")
 
 
 def _file_value(value: object) -> str | int | float | bool:
@@ -298,6 +304,7 @@ def load_config(path: Path | None = None) -> Config:
     if not config.table_layout_sheet.strip():
         raise ConfigError(f"Configuration file {path}: 'table_layout_sheet' must not be empty.")
     config.empty_input_text = config.empty_input_text.strip()
+    config.active_mode = config.active_mode.strip()
     problem = empty_input_text_problem(config.empty_input_text)
     if problem:
         raise ConfigError(f"Configuration file {path}: {problem}")

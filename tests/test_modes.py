@@ -1,0 +1,223 @@
+"""Tests for mode files (``dlg.modes``), their settings in ``config.toml`` and their use by the API."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from dlg.app import create_app
+from dlg.config import Config, load_config
+from dlg.modes import (
+    MODE_KIND, InputSpec, Mode, ModeError, apply_mode, effective_settings, list_modes, load_mode, mode_name_problem,
+    mode_path, save_mode,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCAL = ("127.0.0.1", 50000)
+
+
+def _write(path: Path, data: object) -> Path:
+    """Write JSON (or raw text) to a file, creating its folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _mode(**fields: object) -> dict:
+    """A minimal mode file's contents."""
+    return {"kind": MODE_KIND, "schema_version": 1, **fields}
+
+
+# ---- reading and writing --------------------------------------------------
+
+def test_round_trip(tmp_path: Path) -> None:
+    """What is saved is read back the same; the file is readable JSON with kind and version."""
+    mode = Mode(description="Rig lists", items_file="db/items.xlsx", id_column="TC ID",
+                inputs={"Checked by": InputSpec(options=["Ann", "Bob"], only_options=True, default="Ann")})
+    path = tmp_path / "modes" / "Rig.json"
+    save_mode(mode, path)
+    assert load_mode(path) == mode
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert (data["kind"], data["schema_version"]) == (MODE_KIND, 1)
+    assert list(tmp_path.joinpath("modes").iterdir()) == [path]  # no temporary file left
+
+
+def test_unknown_fields_are_ignored_and_text_stripped(tmp_path: Path) -> None:
+    """A file from a newer minor change still loads; stray spaces do not make a field 'set'."""
+    path = _write(tmp_path / "m.json", _mode(items_file="  ", id_column=" ID ", future_field=1))
+    mode = load_mode(path)
+    assert (mode.items_file, mode.id_column) == ("", "ID")
+
+
+@pytest.mark.parametrize("content, fragment", [
+    ("{not json", "not valid JSON"),
+    ({"schema_version": 1}, "not a DLG mode file"),
+    ({"kind": MODE_KIND, "schema_version": 2}, "made by a newer DLG"),
+    (_mode(inputs={"Lot": {"options": [], "only_options": True}}), "needs at least one option"),
+    (_mode(inputs={"Lot": {"options": ["A"], "only_options": True, "default": "B"}}), "'B' is not one of"),
+    (_mode(inputs={"Lot": {}, "Lot*": {}}), "listed twice"),
+    (_mode(inputs={" * ": {}}), "has no name"),
+    (_mode(id_column=5), "id_column"),
+])
+def test_invalid_mode_files(tmp_path: Path, content: object, fragment: str) -> None:
+    """Each problem gives a ModeError naming it."""
+    path = _write(tmp_path / "m.json", content)
+    with pytest.raises(ModeError, match=fragment):
+        load_mode(path)
+
+
+def test_missing_mode_file(tmp_path: Path) -> None:
+    """A clear message with the path."""
+    with pytest.raises(ModeError, match="not found"):
+        load_mode(tmp_path / "gone.json")
+
+
+def test_input_options_are_cleaned() -> None:
+    """Stripped, empty and repeated options dropped; the '*' of a layout name removed."""
+    mode = Mode(inputs={"Lot *": InputSpec(options=[" A ", "", "B", "A"], default=" free text ")})
+    assert mode.inputs == {"Lot": InputSpec(options=["A", "B"], default="free text")}
+
+
+@pytest.mark.parametrize("name, ok", [
+    ("Rig tests", True), ("Prüfstand 7", True), ("", False), ("a/b", False), ("x:y", False),
+    ("CON", False), ("ends.", False), ("x" * 101, False),
+])
+def test_mode_names_are_file_names(name: str, ok: bool) -> None:
+    """The name becomes the file name, so Windows' rules apply on every platform."""
+    assert (mode_name_problem(name) is None) == ok
+
+
+def test_mode_path(tmp_path: Path) -> None:
+    """<folder>/<name>.json; a bad name is refused."""
+    assert mode_path(tmp_path, " Rig ") == tmp_path / "Rig.json"
+    with pytest.raises(ModeError):
+        mode_path(tmp_path, "../x")
+
+
+def test_list_modes(tmp_path: Path) -> None:
+    """Sorted by name (any case); broken files listed with their error; temp files and others skipped."""
+    folder = tmp_path / "modes"
+    _write(folder / "beta.json", _mode(description="B"))
+    _write(folder / "Alpha.json", _mode(description="A"))
+    _write(folder / "broken.json", "{")
+    _write(folder / "~beta.tmp", "x")
+    _write(folder / "notes.txt", "x")
+    entries = list_modes(folder)
+    assert [(e.name, e.description, bool(e.error)) for e in entries] == [
+        ("Alpha", "A", False), ("beta", "B", False), ("broken", "", True)]
+    assert list_modes(None) == [] and list_modes(tmp_path / "missing") == []
+
+
+# ---- applying a mode ------------------------------------------------------
+
+def test_apply_mode_resolves_relative_paths_against_the_mode_folder(tmp_path: Path) -> None:
+    """Set fields win, relative to the mode file's folder; empty ones keep the personal value."""
+    personal = Config(items_file=tmp_path / "mine.xlsx", id_column="ID", table_layout_file=tmp_path / "my layout.xlsx",
+                      sessions_dir=tmp_path / "my sessions", table_layout_sheet="Word layout")
+    folder = tmp_path / "share" / "modes"
+    mode = Mode(items_file="../data/rig.xlsx", id_column="TC ID", template_file=str(tmp_path / "t.docx"))
+    result = apply_mode(personal, mode, folder)
+    assert result.items_file == folder / "../data/rig.xlsx"
+    assert result.template_file == tmp_path / "t.docx"
+    assert result.id_column == "TC ID"
+    assert result.sessions_dir == tmp_path / "my sessions"
+    assert result.table_layout_sheet == "Word layout"
+    # The mode's database brings its own layout sheet, not the personal layout file.
+    assert result.table_layout_file is None
+    assert personal.items_file == tmp_path / "mine.xlsx"  # not changed
+
+
+def test_apply_mode_layout_file(tmp_path: Path) -> None:
+    """A mode layout file is used with the personal database too."""
+    personal = Config(items_file=tmp_path / "mine.xlsx")
+    result = apply_mode(personal, Mode(table_layout_file="layout.xlsx", table_layout_sheet="L"), tmp_path)
+    assert (result.items_file, result.table_layout_file, result.table_layout_sheet) == (
+        tmp_path / "mine.xlsx", tmp_path / "layout.xlsx", "L")
+
+
+def test_effective_settings(tmp_path: Path) -> None:
+    """No mode → personal; a usable mode → applied; problems → personal plus a warning."""
+    folder = tmp_path / "modes"
+    _write(folder / "Rig.json", _mode(id_column="TC ID"))
+    _write(folder / "Bad.json", "{")
+    personal = Config(id_column="ID", modes_dir=folder)
+
+    assert effective_settings(personal).config is personal
+    rig = effective_settings(Config(id_column="ID", modes_dir=folder, active_mode="Rig"))
+    assert (rig.mode_name, rig.config.id_column, rig.warning) == ("Rig", "TC ID", "")
+    for name, fragment in (("Bad", "not valid JSON"), ("Gone", "not found")):
+        result = effective_settings(Config(id_column="ID", modes_dir=folder, active_mode=name))
+        assert result.mode_name == "" and result.config.id_column == "ID"
+        assert fragment in result.warning and "Your own settings are used" in result.warning
+    no_folder = effective_settings(Config(active_mode="Rig"))
+    assert "no modes folder is set" in no_folder.warning
+
+
+# ---- config.toml ----------------------------------------------------------
+
+def test_config_mode_settings(tmp_path: Path) -> None:
+    """modes_dir is an optional path (relative to config.toml); active_mode a stripped name."""
+    path = tmp_path / "config.toml"
+    path.write_text('modes_dir = "shared/modes"\nactive_mode = " Rig "\n', encoding="utf-8")
+    cfg = load_config(path)
+    assert (cfg.modes_dir, cfg.active_mode) == (tmp_path / "shared/modes", "Rig")
+    path.write_text('modes_dir = ""\n', encoding="utf-8")
+    assert load_config(path).modes_dir is None
+
+
+def test_old_config_gets_mode_settings_appended(tmp_path: Path) -> None:
+    """An older config.toml gets the new keys, unset: DLG works as before."""
+    path = tmp_path / "config.toml"
+    path.write_text('id_column = "ID"\n', encoding="utf-8")
+    cfg = load_config(path)
+    assert (cfg.modes_dir, cfg.active_mode) == (None, "")
+    text = path.read_text(encoding="utf-8")
+    assert 'modes_dir = ""' in text and 'active_mode = ""' in text
+
+
+# ---- the API uses the mode ---------------------------------------------------
+
+def _client(tmp_path: Path, active_mode: str) -> TestClient:
+    """Personal settings: the example database; a mode 'Other' with a copy renamed and another ID column."""
+    data = tmp_path / "share" / "data"
+    data.mkdir(parents=True)
+    shutil.copy(ROOT / "data" / "items.xlsx", data / "rig items.xlsx")
+    modes = tmp_path / "share" / "modes"
+    _write(modes / "Other.json", _mode(items_file="../data/rig items.xlsx", sessions_dir="../sessions"))
+    cfg = Config(items_file=ROOT / "data" / "items.xlsx", template_file=ROOT / "templates" / "declared_list_template.docx",
+                 sessions_dir=tmp_path / "mine", output_dir=tmp_path / "out", max_database_age_days=0,
+                 table_layout_file=ROOT / "data" / "layout_example.xlsx",
+                 modes_dir=modes, active_mode=active_mode)
+    return TestClient(create_app(cfg), client=LOCAL)
+
+
+def test_api_without_mode_uses_personal_settings(tmp_path: Path) -> None:
+    """Nothing changes when no mode is selected."""
+    body = _client(tmp_path, "").get("/api/items").json()
+    assert (body["source"], body["mode"], body["mode_warning"]) == ("items.xlsx", "", "")
+    assert body["layout"] == "layout_example.xlsx › Word layout"
+
+
+def test_api_uses_the_active_mode(tmp_path: Path) -> None:
+    """The mode's database (with its own layout sheet, if any) and session folder are used."""
+    client = _client(tmp_path, "Other")
+    body = client.get("/api/items").json()
+    assert (body["source"], body["mode"]) == ("rig items.xlsx", "Other")
+    # Not the personal layout file: the mode's database has no layout sheet, so the automatic table.
+    assert body["layout"] == ""
+    r = client.post("/api/sessions", json={"name": "S1", "selected_ids": ["DL-001"]})
+    assert r.status_code in (200, 201), r.text
+    assert (tmp_path / "share" / "sessions").is_dir() and not (tmp_path / "mine").exists()
+    # The Settings panel still shows (and saves) the personal settings.
+    assert client.get("/api/settings").json()["items_file"] == str(ROOT / "data" / "items.xlsx")
+
+
+def test_api_with_a_broken_mode_falls_back(tmp_path: Path) -> None:
+    """A missing mode does not stop DLG: personal settings plus a warning."""
+    body = _client(tmp_path, "Gone").get("/api/items").json()
+    assert body["source"] == "items.xlsx" and body["mode"] == ""
+    assert "Mode 'Gone' cannot be used" in body["mode_warning"]
