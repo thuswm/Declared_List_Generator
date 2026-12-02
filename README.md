@@ -148,6 +148,10 @@ e.g. on a network drive).
   are always your own.
 - A mode file that is missing or broken does not stop DLG: your own settings
   are used, and a warning says why.
+- **Try it:** set *Modes folder* to the project's `modes` folder and choose
+  **Example** in the header. It uses the example database, layout and
+  template; *Checked by* becomes a drop-down (default *Ann*) and *Serial
+  number* offers a suggestion.
 - **Input columns with options:** in a selected row, a column with *Only
   these* is a drop-down; other options are offered as suggestions while you
   type (any text is allowed). When you **select** an item, the mode's

@@ -2,6 +2,15 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.9.0] – 2026-12-02
+From the user's 0.7.1 feedback. Checked here in a headless Firefox; not yet tried on Windows.
+- **Combined cells:** `Name + Description` (spaces around the `+`) in a mapping cell of the layout sheet puts the values of several database columns into one Word cell, one per line; empty values are skipped. The browser shows the parts side by side; *Review…* and reading documents back use the combined text. Only plain database columns can be combined (not the ID or input columns).
+- **Modes:** a mode file (JSON, in a shared *Modes folder* set in Settings) holds the setup for one kind of declared list: item database, ID column, template, layout file and sheet, session folders, and options for input columns. Choose the mode in the page header (*No mode* = your own settings, as before); empty fields fall back to your own settings. Relative paths count from the modes folder, so it can live on a network drive. A broken mode file does not stop DLG: your own settings are used, with a warning.
+- **Edit modes…** creates and changes modes in DLG: the fields, *Read input columns* (from the mode's database and layout), and per input column its options, *Only these* and a default. *Save* / *Save as…*.
+- **Drop-downs and defaults:** an input column with *Only these* is a drop-down in selected rows; other options are suggestions. Selecting an item fills in the mode's defaults (as normal values, so documents do not depend on the mode). A value outside a strict list is kept but shown in red.
+- Session files record the mode (`schema_version` 3; older files load as before). Loading a session saved with another mode shows a notice.
+- Example mode: `modes/Example.json` (set *Modes folder* to the project's `modes` folder to try it). New `config.toml` keys `modes_dir` and `active_mode` (empty by default: nothing changes until you choose a modes folder).
+
 ## [0.8.0] – 2026-12-02
 Checked-out documents: work on a declared list document that is open in MS Word. Tested with a stand-in for Word only; not yet tried in real Word.
 - **Open from Word…** (Session panel, Windows with `pywin32`) lists the documents open in Word – local files and documents checked out from a document system or SharePoint (path or URL) – and opens one like *Open document…*: selection, typed values, configuration and session name. The panel shows *Editing: <name> (in Word)*.

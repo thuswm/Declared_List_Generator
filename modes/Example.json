@@ -1,0 +1,24 @@
+{
+  "kind": "dlg-mode",
+  "schema_version": 1,
+  "description": "Example: the example database and layout; 'Checked by' as a drop-down with a default",
+  "items_file": "../data/items.xlsx",
+  "id_column": "ID",
+  "template_file": "../templates/declared_list_template.docx",
+  "table_layout_file": "../data/layout_example.xlsx",
+  "table_layout_sheet": "Word layout",
+  "sessions_dir": "",
+  "global_sessions_dir": "",
+  "inputs": {
+    "Checked by": {
+      "options": ["Ann", "Bob", "Chris"],
+      "only_options": true,
+      "default": "Ann"
+    },
+    "Serial number": {
+      "options": ["TBD at installation"],
+      "only_options": false,
+      "default": ""
+    }
+  }
+}

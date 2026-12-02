@@ -350,3 +350,17 @@ def test_api_items_carry_the_modes_input_options(tmp_path: Path) -> None:
         "Checked by": {"options": ["Ann", "Bob"], "only_options": True, "default": "Ann"},
         "Serial number": {"options": ["SN-1"], "only_options": False, "default": ""},
     }
+
+
+def test_example_mode_file_works(tmp_path: Path) -> None:
+    """The shipped example mode loads, resolves to the example files, and its inputs reach the GUI."""
+    cfg = Config(sessions_dir=tmp_path / "s", output_dir=tmp_path / "out", max_database_age_days=0,
+                 modes_dir=ROOT / "modes", active_mode="Example")
+    settings = effective_settings(cfg)
+    assert settings.warning == ""
+    assert settings.config.items_file.resolve() == (ROOT / "data" / "items.xlsx").resolve()
+    assert settings.config.table_layout_file.resolve() == (ROOT / "data" / "layout_example.xlsx").resolve()
+    body = TestClient(create_app(cfg), client=LOCAL).get("/api/items").json()
+    assert body["mode"] == "Example"
+    assert body["input_options"]["Checked by"]["default"] == "Ann"
+    assert set(body["input_options"]) == {"Checked by", "Serial number"}

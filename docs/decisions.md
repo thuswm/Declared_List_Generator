@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Release 0.9.0
+- Example mode `modes/Example.json` (tracked) with paths relative to `modes/` (`../data/items.xlsx`, `../data/layout_example.xlsx`, `../templates/…`); `Checked by` strict with default *Ann*, `Serial number` one suggestion. Tested by `test_example_mode_file_works`.
+- User's choice: `modes_dir` stays **unset by default** (no project `modes` folder as default), so updating changes nothing until a modes folder is chosen; the README tells how to try the example.
+- Released as a pre-release, like the earlier versions; 0.8.0's real-Word checks and the 0.9.0 checks are both listed in `PLAN.md`.
+
 ## 2026-12-02 – Drop-downs and defaults for input columns (0.9.0 step 4)
 - `/api/items` returns `input_options` (the active mode's specs, only for columns the table has as input columns), so options always match the loaded columns. Without a mode: `{}` and everything works as before.
 - Only **selected** rows get editable controls (as before); a column with *Only these* becomes a `<select>` (empty first entry = no value), other options a `<datalist>` on the text field (free text allowed). Unselected rows keep the plain read-only text, so a click there still selects the row (a disabled `<select>` would swallow the click).
