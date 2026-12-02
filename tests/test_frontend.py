@@ -80,3 +80,16 @@ def test_open_from_word_is_hidden_until_the_server_offers_it(tmp_path: Path) -> 
     js = TestClient(create_app(Config(sessions_dir=tmp_path))).get("/app.js").text
     for element in ("word-open-btn", "word-dialog", "word-rows", "word-open"):
         assert f"$('{element}')" in js, element
+
+
+def test_mode_picker_and_editor_markup(tmp_path: Path) -> None:
+    """The header picker starts hidden (shown when a modes folder is set); editor and Settings row exist."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    box = html[html.index('id="mode-box"'):]
+    assert " hidden>" in box[:box.index(">") + 1]
+    for element in ("mode-select", "mode-edit-btn", "mode-note", "modes-dir", "modes-browse", "mode-dialog",
+                    "mode-pick", "mode-fields", "mode-columns-btn", "mode-inputs", "mode-error", "mode-save",
+                    "mode-save-as", "mode-close"):
+        assert f'id="{element}"' in html, element
+        assert f"$('{element}')" in client.get("/app.js").text, element

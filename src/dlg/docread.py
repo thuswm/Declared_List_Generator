@@ -139,6 +139,9 @@ def read_document(
     headers = [text.strip() for text in grid[header_rows - 1]]
 
     known = {c.name for c in table.columns}
+    if layout is not None:
+        # Combined columns (A + B) have item values but no database column of their own.
+        known.update(c.name for c in layout.columns if c.parts)
     keys = _map_columns(headers, info, table, layout, warnings)
     columns: list[DocColumn] = []
     for header, key in zip(headers, keys):

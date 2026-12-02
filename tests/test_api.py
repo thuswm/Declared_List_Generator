@@ -220,7 +220,7 @@ def test_session_v2_fields_via_api(client: TestClient) -> None:
     assert saved["configuration_name"] == "Rig 7 build B"
     assert saved["user_values"] == {"DL-001": {"Serial number": "SN-9"}}
     assert client.get("/api/sessions").json()[0]["configuration_name"] == "Rig 7 build B"
-    assert client.get("/api/sessions/Rig").json()["schema_version"] == 2
+    assert client.get("/api/sessions/Rig").json()["schema_version"] == 3
 
 
 def test_colliding_session_names_via_api(client: TestClient) -> None:

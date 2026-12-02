@@ -13,6 +13,11 @@
     <h1>Declared List Generator</h1>
     <span id="version" class="muted version"></span>
     <span id="source" class="muted"></span>
+    <span id="mode-box" class="mode-box" hidden>
+      <label for="mode-select">Mode</label>
+      <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
+      <button id="mode-edit-btn" type="button" title="Create or change modes">Edit modes…</button>
+    </span>
     <span id="current" class="current" aria-live="polite" hidden></span>
     <button id="exit-btn" type="button" class="exit-btn" title="Stop the tool">Exit</button>
   </header>
@@ -30,6 +35,7 @@
   <main>
     <details id="settings" class="panel settings">
       <summary><h2>Settings</h2></summary>
+      <p id="mode-note" class="muted small mode-note" hidden></p>
       <div class="row">
         <label for="items-file">Item database</label>
         <input id="items-file" type="text" class="wide path" spellcheck="false" placeholder="Full path to the .xlsx file">
@@ -85,6 +91,12 @@
         <input id="output-dir" type="text" class="wide path" spellcheck="false" placeholder="Folder for generated Word documents">
         <button id="output-browse" type="button">Browse…</button>
         <button type="button" class="open-setting" data-setting="output_dir" title="Open the saved output folder">Open</button>
+      </div>
+      <div class="row">
+        <label for="modes-dir">Modes folder</label>
+        <input id="modes-dir" type="text" class="wide path" spellcheck="false"
+               placeholder="Empty: no modes. A folder with shared mode files, e.g. on a network drive">
+        <button id="modes-browse" type="button">Browse…</button>
       </div>
       <div class="row">
         <span class="label-gap"></span>
@@ -153,6 +165,8 @@
           <tbody id="rows"></tbody>
         </table>
         <p id="empty" class="muted" hidden>No items match the current filter.</p>
+        <!-- Suggestion lists of input columns with options from the mode (filled by app.js). -->
+        <div id="input-lists" hidden></div>
       </div>
     </section>
   </main>
@@ -196,6 +210,37 @@
       <button id="library-delete" type="button" class="danger" disabled>Delete</button>
       <button id="library-close" type="button">Close</button>
       <button id="library-load" type="button" class="accent" disabled>Load</button>
+    </div>
+  </dialog>
+
+  <!-- Mode editor: create or change a mode file in the modes folder. -->
+  <dialog id="mode-dialog" class="library-dialog mode-dialog" aria-labelledby="mode-dialog-title">
+    <h2 id="mode-dialog-title">Edit modes</h2>
+    <div class="row">
+      <label for="mode-pick">Mode</label>
+      <select id="mode-pick"></select>
+      <span id="mode-file" class="muted small path"></span>
+    </div>
+    <p class="muted small">Empty fields use each user's own setting. Relative paths count from the modes folder
+      (<span id="mode-folder"></span>), so the folder can be shared or moved as a whole.</p>
+    <div id="mode-fields"></div>
+    <h3 class="mode-inputs-title">Input columns</h3>
+    <div class="row">
+      <button id="mode-columns-btn" type="button" title="Read the input (*) columns of this mode's database and layout">Read input columns</button>
+      <span id="mode-columns-note" class="muted small"></span>
+    </div>
+    <div class="layout-wrap mode-inputs-wrap">
+      <table class="mode-inputs">
+        <thead><tr><th>Column</th><th>Options (one per line)</th><th>Only these</th><th>Default</th></tr></thead>
+        <tbody id="mode-inputs"></tbody>
+      </table>
+      <p id="mode-inputs-empty" class="muted small library-empty">No input columns. Click <em>Read input columns</em>.</p>
+    </div>
+    <p id="mode-error" class="browse-error" role="alert" hidden></p>
+    <div class="row browse-actions">
+      <button id="mode-save-as" type="button">Save as…</button>
+      <button id="mode-close" type="button">Close</button>
+      <button id="mode-save" type="button" class="accent">Save</button>
     </div>
   </dialog>
 

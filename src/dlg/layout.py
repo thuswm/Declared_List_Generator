@@ -25,10 +25,17 @@ database workbook):
   Its row gets the Excel row height if one is stored, else an estimated one.
 * Header text is aligned in Word as in Excel (Format Cells → Alignment →
   Horizontal / Vertical); merged cells use their top-left cell.
+* ``Name + Description`` (spaces around the ``+``) in a mapping cell is a
+  **combined column**: one Word cell holds the values of several database
+  columns, one per line; empty values are skipped. Only plain database
+  columns can be combined (not the ID column, not input columns). A database
+  column whose exact name contains `` + `` wins over the combination.
 """
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -48,6 +55,13 @@ BLANK_MARKER = "\\blank"
 #: Older blank markers, still accepted: the 0.4.0 ``-`` and the dashes that
 #: autocorrect or keyboards often put in its place (en/em dash, minus, hyphen).
 LEGACY_BLANK_MARKERS = frozenset({"-", "\u2013", "\u2014", "\u2212", "\u2010", "\u2011", "\u2012"})
+
+#: Separates the parts of a combined column in a mapping cell: a ``+`` with spaces
+#: around it, so a name such as ``C++ level`` is not split.
+COMBINE_SEPARATOR = re.compile(r"\s+\+\s+")
+
+#: Joins the parts' names into the combined column's key (and its values: a line break).
+COMBINE_JOIN = " + "
 
 #: Excel's default column width (characters) for columns without a set width.
 EXCEL_DEFAULT_WIDTH = 8.43
@@ -127,12 +141,16 @@ class LayoutColumn:
         blank: True if the column is exported empty (``\\blank``, an empty cell, or
             a name the database lacks).
         ref: Excel cell of the mapping name, e.g. ``C5`` (for messages).
+        parts: For a combined column (``A + B``): the database columns whose
+            values it joins, in order; ``name`` is then ``"A + B"`` with the
+            database's spelling and is the items' value key. Empty otherwise.
     """
 
     name: str
     user_input: bool = False
     blank: bool = False
     ref: str = ""
+    parts: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -544,7 +562,11 @@ def columns_in_layout_order(columns: list[Column], layout: TableLayout | None, i
     """
     if layout is None:
         return list(columns)
-    rank = {key: i for i, key in enumerate(k for k in layout.column_keys if k is not None)}
+    # A combined column shows its parts side by side at its place in the Word table.
+    order = [name for c in layout.columns if not c.blank for name in (c.parts or (c.name,))]
+    rank: dict[str, int] = {}
+    for name in order:
+        rank.setdefault(name, len(rank))
     rank.setdefault(id_column, -1)
     # sorted() is stable, so columns missing from the layout keep their database order.
     return sorted(columns, key=lambda c: rank.get(c.name, len(rank)))
@@ -561,6 +583,9 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
       with a warning.
     * Names match exactly first, else ignoring case and repeated, leading or
       trailing spaces (with a warning naming the database column used).
+    * A combined column (``A + B``) gets its joined value in every item
+      under its key (see :class:`LayoutColumn`); the GUI shows its parts.
+      A part the database lacks makes it a blank column, with a warning.
 
     Args:
         table: Columns and items from the data sheet.
@@ -572,8 +597,9 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
 
     Raises:
         LayoutError: If the ID column is marked as user input, a name matches
-            several database columns loosely, or two mapping names end up on
-            the same column.
+            several database columns loosely, two mapping names end up on
+            the same column, or a combined column names the ID column, an
+            input column or the same column twice.
     """
     columns = [c.model_copy() for c in table.columns]
     by_name = {c.name: c for c in columns}
@@ -585,6 +611,16 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
             word_columns.append(mapped)
             continue
         existing = _match_column(mapped, by_name, layout.source)
+        if existing is None and COMBINE_SEPARATOR.search(mapped.name):
+            combined = _combine(mapped, by_name, table.id_column, layout.source, warnings)
+            if combined.name in used:
+                raise LayoutError(
+                    f"Layout sheet {layout.source}: cells {used[combined.name]} and {mapped.ref} "
+                    f"both map '{combined.name}'."
+                )
+            used[combined.name] = mapped.ref
+            word_columns.append(combined)
+            continue
         if existing is not None and existing.name != mapped.name:
             warnings.append(
                 f"Column '{mapped.name}' (cell {mapped.ref}) matched the database column '{existing.name}' "
@@ -606,6 +642,7 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
                     f"Column '{mapped.name}' (cell {mapped.ref}) is not in the item database: that Word column "
                     f"stays blank. Available columns: {available}. (Add '*' to type it in the tool, "
                     f"or write '{BLANK_MARKER}' for a blank column.)"
+                    + (" To combine columns, write spaces around the '+': 'A + B'." if "+" in mapped.name else "")
                 )
                 word_columns[-1] = replace(mapped, blank=True)
                 continue
@@ -620,14 +657,96 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
                 )
             existing.user_input = True
     inputs = {c.name for c in columns if c.user_input}
-    items = [
-        Item(id=i.id, values={c.name: "" if c.name in inputs else i.values.get(c.name, "") for c in columns})
-        for i in table.items
-    ]
+    combined = [c for c in word_columns if c.parts]
+    for column in combined:
+        # Checked here: a later mapping cell with '*' can turn a part into an input column.
+        typed = [p for p in column.parts if p in inputs]
+        if typed:
+            raise LayoutError(
+                f"Layout sheet {layout.source}: cell {column.ref} combines the input column '{typed[0]}'; "
+                "only database columns can be combined."
+            )
+    items = []
+    for i in table.items:
+        values = {c.name: "" if c.name in inputs else i.values.get(c.name, "") for c in columns}
+        for column in combined:
+            values[column.name] = combine_values(values.get(p, "") for p in column.parts)
+        items.append(Item(id=i.id, values=values))
     return (
         ItemTable(id_column=table.id_column, columns=columns, items=items),
         replace(layout, columns=word_columns, warnings=warnings),
     )
+
+
+def combine_values(values: Iterable[str]) -> str:
+    """Join the values of a combined column's parts: one per line, empty ones skipped.
+
+    Args:
+        values: The parts' values, in order.
+
+    Returns:
+        The cell text.
+    """
+    return "\n".join(v.strip() for v in values if v.strip())
+
+
+def _combine(
+    mapped: LayoutColumn, by_name: dict[str, Column], id_column: str, source: str, warnings: list[str]
+) -> LayoutColumn:
+    """Resolve a combined mapping cell (``A + B``) to database columns.
+
+    Args:
+        mapped: The mapping-row column; its name holds the parts.
+        by_name: Database columns by exact name.
+        id_column: Name of the ID column (cannot be combined).
+        source: Layout origin, for messages.
+        warnings: Collects loose matches and missing parts.
+
+    Returns:
+        The combined column (``parts`` set, ``name`` = parts joined), or a
+        blank column if a part is not in the database.
+
+    Raises:
+        LayoutError: If the cell is an input column, a part is empty, marked
+            ``*``, the ID column, or named twice.
+    """
+    where = f"Layout sheet {source}: cell {mapped.ref}"
+    if mapped.user_input:
+        raise LayoutError(f"{where}: a combined column cannot be an input column ('*').")
+    parts: list[str] = []
+    missing: list[str] = []
+    for text in COMBINE_SEPARATOR.split(mapped.name):
+        text = text.strip()
+        if not text or text.endswith(INPUT_MARKER):
+            raise LayoutError(f"{where}: '{text or '(empty)'}' cannot be combined; name database columns only.")
+        column = _match_column(LayoutColumn(name=text, ref=mapped.ref), by_name, source)
+        if column is None:
+            missing.append(text)
+            continue
+        if column.name != text:
+            warnings.append(
+                f"Column '{text}' (cell {mapped.ref}) matched the database column '{column.name}' "
+                "(case or spaces differ)."
+            )
+        if column.name == id_column:
+            raise LayoutError(f"{where}: the ID column '{column.name}' cannot be combined.")
+        if column.user_input:
+            raise LayoutError(f"{where}: '{column.name}' is an input column; only database columns can be combined.")
+        if column.name in parts:
+            raise LayoutError(f"{where}: '{column.name}' is combined twice.")
+        parts.append(column.name)
+    if missing:
+        names = ", ".join(f"'{m}'" for m in missing)
+        warnings.append(
+            f"Combined column '{mapped.name}' (cell {mapped.ref}): {names} not in the item database; "
+            "that Word column stays blank."
+        )
+        return replace(mapped, blank=True)
+    name = COMBINE_JOIN.join(parts)
+    if name in by_name:
+        # Only reachable through loose matching; the value key would clash with that column's own.
+        raise LayoutError(f"{where}: '{name}' is also a database column; write that name exactly to use it.")
+    return replace(mapped, name=name, parts=tuple(parts))
 
 
 def _normalised(name: str) -> str:

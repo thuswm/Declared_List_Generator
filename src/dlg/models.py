@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 #: Current session file schema version. Bump when the format changes and add a
 #: migration step in ``dlg.sessions``.
-SESSION_SCHEMA_VERSION = 2
+SESSION_SCHEMA_VERSION = 3
 
 
 def _now() -> datetime:
@@ -106,6 +106,8 @@ class Session(BaseModel):
         selected_ids: IDs of the selected items, in selection order.
         user_values: Values typed by the user, per item ID and column name
             (added in schema version 2).
+        mode: Name of the mode the session was saved with ('' = no mode);
+            None when unknown (saved before schema version 3).
     """
 
     schema_version: int = SESSION_SCHEMA_VERSION
@@ -116,3 +118,4 @@ class Session(BaseModel):
     source: str = ""
     selected_ids: list[str] = Field(default_factory=list)
     user_values: dict[str, dict[str, str]] = Field(default_factory=dict)
+    mode: str | None = None

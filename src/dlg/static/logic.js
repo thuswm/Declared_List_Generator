@@ -399,3 +399,60 @@ export function layoutScaleText(layout) {
   }
   return parts.join(' · ');
 }
+
+/**
+ * Turn the editor's options text into an option list: one per line, stripped, no empties or repeats.
+ * @param {string} text Text of the options box.
+ * @returns {string[]} The options, in order.
+ */
+export function parseOptions(text) {
+  const options = [];
+  for (const line of text.split(/\r?\n/)) {
+    const option = line.trim();
+    if (option && !options.includes(option)) options.push(option);
+  }
+  return options;
+}
+
+/**
+ * Notice for a loaded session that was saved with a different mode than the one in use.
+ * @param {string|null|undefined} sessionMode Mode recorded in the session ('' = none; null = not recorded,
+ *   i.e. saved before DLG 0.9.0).
+ * @param {string} activeMode Mode in use ('' = none).
+ * @returns {string} The notice, or '' when the modes agree or the session does not say.
+ */
+export function modeNotice(sessionMode, activeMode) {
+  if (sessionMode === null || sessionMode === undefined || sessionMode === activeMode) return '';
+  const saved = sessionMode ? `with mode "${sessionMode}"` : 'without a mode';
+  const now = activeMode ? `mode "${activeMode}" is in use` : 'no mode is in use';
+  return `It was saved ${saved}, but ${now}: check the database and the values.`;
+}
+
+/**
+ * Fill the mode's default values into newly selected items, where nothing is typed yet.
+ * The defaults become normal values (saved, exported), so the document does not need the mode.
+ * @param {Object<string,Object<string,string>>} userValues Current values (not modified).
+ * @param {string[]} ids Items that were just selected.
+ * @param {Object<string,{default:string}>} specs The mode's input options per column.
+ * @returns {Object<string,Object<string,string>>} Updated values.
+ */
+export function applyDefaults(userValues, ids, specs) {
+  let next = userValues;
+  for (const [column, spec] of Object.entries(specs || {})) {
+    if (!spec.default) continue;
+    for (const id of ids) {
+      if (!(next[id]?.[column] ?? '')) next = setUserValue(next, id, column, spec.default);
+    }
+  }
+  return next;
+}
+
+/**
+ * Tell whether a value lies outside a column's strict option list (it is kept, but marked).
+ * @param {string} value The cell's value.
+ * @param {{options:string[],only_options:boolean}|undefined} spec The mode's options for the column.
+ * @returns {boolean} True for a non-empty value that a strict list does not contain.
+ */
+export function offList(value, spec) {
+  return Boolean(spec?.only_options && value && !spec.options.includes(value));
+}
