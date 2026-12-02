@@ -6,6 +6,8 @@ import {
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
   modeNotice, parseOptions, applyDefaults, offList,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
+  explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
+  removeHeaderRow, setRowHeight,
 } from '../../src/dlg/static/logic.js';
 
 const row = (id, name, description, category, supplier = '') => (
@@ -390,4 +392,51 @@ test('relabelLayoutColumn: the own bottom cell follows the source while it shows
   merged.columns[2] = { source: 'Power', width: 10 };
   relabelLayoutColumn(merged, 2, 'Rating');
   assert.equal(covered(merged)[0][2], 'Power');
+});
+
+test('explicitHeader and headerOwners', () => {
+  const plain = explicitHeader({ columns: [{ source: 'A' }, { source: ['B', 'C'] }], header: [], row_heights: [] });
+  assert.deepEqual(covered(plain), [['A', 'B + C']]);
+  assert.deepEqual(headerOwners(grid()), [[0, 0, 1], [2, 3, 1]]);
+});
+
+test('selectionRect grows to whole merged cells', () => {
+  // From "No." (1,0) to "Rating" (bottom part, 1,2): Rating covers rows 0-1, so the rectangle grows up,
+  // and then takes in "Item" (0,0-1).
+  assert.deepEqual(selectionRect(grid(), { row: 1, col: 0 }, { row: 1, col: 2 }), { r0: 0, c0: 0, r1: 1, c1: 2 });
+  assert.deepEqual(selectionRect(grid(), { row: 1, col: 1 }, { row: 1, col: 1 }), { r0: 1, c0: 1, r1: 1, c1: 1 });
+  assert.deepEqual(selectionRect(grid(), { row: 0, col: 1 }, { row: 0, col: 1 }), { r0: 0, c0: 0, r1: 0, c1: 1 });
+  assert.deepEqual(cellsIn(grid(), { r0: 1, c0: 0, r1: 1, c1: 1 }), [2, 3]);
+});
+
+test('mergeCells and splitCells', () => {
+  const merged = mergeCells(grid(), { r0: 1, c0: 0, r1: 1, c1: 1 });
+  assert.deepEqual(covered(merged), [['Item', 'Item', 'Rating'], ['No.', 'No.', 'Rating']]);
+  const empty = setCellProps(grid(), { r0: 1, c0: 0, r1: 1, c1: 0 }, { text: '' });
+  assert.equal(covered(mergeCells(empty, { r0: 1, c0: 0, r1: 1, c1: 1 }))[1][0], 'Name'); // first non-empty text
+  const split = splitCells(grid(), { r0: 0, c0: 0, r1: 1, c1: 2 });
+  assert.deepEqual(covered(split), [['Item', '', 'Rating'], ['No.', 'Name', '']]);
+  assert.equal(split.header.length, 6);
+});
+
+test('setCellProps applies to every cell of the rectangle', () => {
+  const centred = setCellProps(grid(), { r0: 0, c0: 0, r1: 0, c1: 2 }, { align: 'center', rotation: 'up' });
+  assert.deepEqual(centred.header.filter((c) => c.align === 'center').map((c) => c.text).sort(), ['Item', 'Rating']);
+});
+
+test('insertHeaderRow and removeHeaderRow keep the grid whole', () => {
+  const top = insertHeaderRow(grid(), 0);
+  assert.deepEqual(covered(top), [['', '', ''], ['Item', 'Item', 'Rating'], ['No.', 'Name', 'Rating']]);
+  const middle = insertHeaderRow(grid(), 1); // "Rating" is merged down across row 1: it grows
+  assert.deepEqual(covered(middle), [['Item', 'Item', 'Rating'], ['', '', 'Rating'], ['No.', 'Name', 'Rating']]);
+  assert.deepEqual(covered(removeHeaderRow(middle, 1)), covered(grid()));
+  assert.deepEqual(covered(removeHeaderRow(grid(), 0)), [['No.', 'Name', 'Rating']]);
+  assert.throws(() => removeHeaderRow(removeHeaderRow(grid(), 0), 0), /at least one header row/);
+});
+
+test('setRowHeight pads and trims automatic heights', () => {
+  assert.deepEqual(setRowHeight(grid(), 1, 40).row_heights, [null, 40]);
+  assert.deepEqual(setRowHeight(setRowHeight(grid(), 1, 40), 1, null).row_heights, []);
+  assert.deepEqual(insertHeaderRow(setRowHeight(grid(), 1, 40), 0).row_heights, [null, null, 40]);
+  assert.deepEqual(removeHeaderRow(setRowHeight(grid(), 1, 40), 0).row_heights, [40]);
 });

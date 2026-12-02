@@ -101,6 +101,8 @@ def test_layout_editor_markup(tmp_path: Path) -> None:
     html, js = client.get("/").text, client.get("/app.js").text
     for element in ("mode-layout-note", "mode-layout-btn", "layout-editor", "le-import", "le-import-file", "le-start",
                     "le-remove", "le-none", "le-columns", "le-add", "le-preview", "le-warnings", "le-error",
-                    "le-close", "le-save"):
+                    "le-close", "le-save", "le-merge", "le-split", "le-align", "le-valign", "le-rotation",
+                    "le-row-above", "le-row-below", "le-row-remove", "le-row-height", "le-text", "le-header",
+                    "le-preview-block"):
         assert f'id="{element}"' in html, element
         assert f"$('{element}')" in js, element

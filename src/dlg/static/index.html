@@ -271,10 +271,37 @@
         </table>
       </div>
       <div class="row"><button id="le-add" type="button">+ Add column</button></div>
+      <h3>Header <span class="muted small">click a cell to select it, Shift+click to select a block; the last row shows the columns</span></h3>
+      <div class="row le-tools">
+        <button id="le-merge" type="button" title="Merge the selected cells into one">Merge</button>
+        <button id="le-split" type="button" title="Split the selected merged cells into single cells">Split</button>
+        <label>Horizontal <select id="le-align">
+          <option value="">—</option><option value="left">Left</option><option value="center">Centre</option>
+          <option value="right">Right</option><option value="justify">Justify</option></select></label>
+        <label>Vertical <select id="le-valign">
+          <option value="">—</option><option value="top">Top</option><option value="center">Centre</option>
+          <option value="bottom">Bottom</option></select></label>
+        <label>Rotation <select id="le-rotation">
+          <option value="mixed">—</option><option value="">Horizontal</option>
+          <option value="up">Up (+90°, reads bottom to top)</option><option value="down">Down (−90°, reads top to bottom)</option></select></label>
+        <span class="le-sep" aria-hidden="true"></span>
+        <button id="le-row-above" type="button" title="Insert a header level above the selection">+ Level above</button>
+        <button id="le-row-below" type="button" title="Insert a header level below the selection">+ Level below</button>
+        <button id="le-row-remove" type="button" title="Remove the selected header level(s)">Remove level</button>
+        <label title="Minimum height of the header level(s) the selection covers">Height of selected level(s) <input id="le-row-height" type="number" min="1" max="1000" step="1" class="font-size" placeholder="auto"> pt</label>
+      </div>
+      <div class="row le-text-row">
+        <label for="le-text">Cell text</label>
+        <textarea id="le-text" rows="2" maxlength="1000" spellcheck="false" placeholder="Select one cell to type its text (Enter = new line)"></textarea>
+        <span id="le-selection" class="muted small"></span>
+      </div>
+      <div class="layout-wrap"><table id="le-header" class="layout-table le-header"></table></div>
     </div>
-    <h3>Preview <span class="muted small">header as in Word; the last row shows each column's source and share of the width</span></h3>
+    <div id="le-preview-block">
+      <h3>Now in Word <span class="muted small">the layout the mode uses without one of its own; the last row shows each column's source and share of the width</span></h3>
+      <div class="layout-wrap"><table id="le-preview" class="layout-table"></table></div>
+    </div>
     <p id="le-scale" class="muted small"></p>
-    <div class="layout-wrap"><table id="le-preview" class="layout-table"></table></div>
     <ul id="le-warnings" class="layout-warnings" hidden></ul>
     <p id="le-error" class="browse-error" role="alert" hidden></p>
     <datalist id="le-inputs"></datalist>

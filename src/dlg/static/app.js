@@ -10,6 +10,8 @@ import {
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
+  explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
+  setRowHeight,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -95,6 +97,10 @@ const el = {
   leColumns: $('le-columns'), leAdd: $('le-add'), leScale: $('le-scale'), lePreview: $('le-preview'),
   leWarnings: $('le-warnings'), leError: $('le-error'), leInputs: $('le-inputs'), leState: $('le-state'),
   leClose: $('le-close'), leSave: $('le-save'),
+  leMerge: $('le-merge'), leSplit: $('le-split'), leAlign: $('le-align'), leValign: $('le-valign'),
+  leRotation: $('le-rotation'), leRowAbove: $('le-row-above'), leRowBelow: $('le-row-below'),
+  leRowRemove: $('le-row-remove'), leRowHeight: $('le-row-height'), leText: $('le-text'),
+  leSelection: $('le-selection'), leHeader: $('le-header'), lePreviewBlock: $('le-preview-block'),
 };
 
 /**
@@ -956,6 +962,7 @@ function fillLayoutTable(table, layout) {
       th.style.verticalAlign = cell.valign === 'center' ? 'middle' : (cell.valign || 'middle');
       if (cell.row_span > 1) th.rowSpan = cell.row_span;
       if (cell.col_span > 1) th.colSpan = cell.col_span;
+      if (cell.index !== undefined) th.dataset.index = String(cell.index); // the layout editor's header grid
       tr.append(th);
     }
     thead.append(tr);
@@ -1819,7 +1826,7 @@ const LAYOUT_KINDS = [['source', 'Database column'], ['combined', 'Combined'], [
  * State of the table layout editor: the layout being edited (null = none of its own), the saved
  * version (to notice changes), the mode's database columns and ID column (for the pick lists).
  */
-const layoutEditor = { draft: null, saved: 'null', database: [], idColumn: '', timer: 0, ticket: 0 };
+const layoutEditor = { draft: null, saved: 'null', database: [], idColumn: '', timer: 0, ticket: 0, anchor: null, rect: null };
 
 /** Kind of a layout column, as in LAYOUT_KINDS. */
 const layoutKind = (column) => {
@@ -1850,6 +1857,8 @@ function openLayoutEditor() {
   layoutEditor.draft = compactLayout(modeEditor.layout);
   layoutEditor.saved = JSON.stringify(layoutEditor.draft);
   el.leError.hidden = true;
+  layoutEditor.anchor = null;
+  layoutEditor.rect = null;
   el.leState.textContent = modeEditor.name ? `Mode "${modeEditor.name}"` : 'New mode (not saved yet)';
   el.le.showModal();
   renderLayoutEditor();
@@ -1864,6 +1873,8 @@ function renderLayoutEditor() {
   const layout = layoutEditor.draft;
   el.leNone.hidden = Boolean(layout);
   el.leBody.hidden = !layout;
+  // With a layout of its own, the editable header grid is the picture; the preview shows the sheet otherwise.
+  el.lePreviewBlock.hidden = Boolean(layout);
   el.leRemove.hidden = !layout;
   el.leInputs.replaceChildren(...layoutEditor.database.filter((c) => c.user_input).map((c) => new Option(c.name)));
   if (!layout) {
@@ -1871,6 +1882,81 @@ function renderLayoutEditor() {
     return;
   }
   el.leColumns.replaceChildren(...layout.columns.map((column, i) => layoutColumnRow(column, i)));
+  renderHeaderEditor();
+}
+
+/** Draw the editable header grid and the state of its tools for the current selection. */
+function renderHeaderEditor() {
+  const layout = explicitHeader(layoutEditor.draft);
+  const rows = layoutHeaderRows(layout);
+  const rect = layoutEditor.rect;
+  if (rect && (rect.r1 >= rows || rect.c1 >= layout.columns.length)) layoutEditor.rect = null; // gone with a change
+  const total = layout.columns.reduce((sum, c) => sum + c.width, 0) || 1;
+  fillLayoutTable(el.leHeader, {
+    header_rows: rows,
+    cells: layout.header.map((c, index) => ({ ...c, index })),
+    columns: layout.columns.map((c) => ({ label: layoutColumnLabel(c), user_input: 'input' in c, blank: Boolean(c.blank) })),
+    widths: layout.columns.map((c) => c.width / total),
+  });
+  const chosen = new Set(layoutEditor.rect ? cellsIn(layout, layoutEditor.rect) : []);
+  for (const th of el.leHeader.querySelectorAll('th[data-index]')) th.classList.toggle('le-chosen', chosen.has(Number(th.dataset.index)));
+  const cells = [...chosen].map((i) => layout.header[i]);
+  const one = cells.length === 1 ? cells[0] : null;
+  for (const button of [el.leMerge, el.leSplit, el.leRowAbove, el.leRowBelow, el.leRowRemove]) button.disabled = !cells.length;
+  el.leMerge.disabled = cells.length < 2;
+  el.leSplit.disabled = !cells.some((c) => c.row_span > 1 || c.col_span > 1);
+  el.leRowRemove.disabled = !cells.length || rows <= 1;
+  // A format shows its value when all selected cells agree, else "—".
+  const same = (key) => (cells.length && cells.every((c) => c[key] === cells[0][key]) ? cells[0][key] : null);
+  for (const [select, key] of [[el.leAlign, 'align'], [el.leValign, 'valign'], [el.leRotation, 'rotation']]) {
+    select.disabled = !cells.length;
+    const value = same(key);
+    select.value = value === null ? (key === 'rotation' ? 'mixed' : '') : value;
+  }
+  const r = layoutEditor.rect;
+  el.leRowHeight.disabled = !r;
+  const heights = r ? [...Array(r.r1 - r.r0 + 1).keys()].map((k) => layout.row_heights[r.r0 + k] ?? null) : [];
+  el.leRowHeight.value = heights.length && heights.every((h) => h === heights[0]) && heights[0] !== null ? String(heights[0]) : '';
+  if (document.activeElement !== el.leText) el.leText.value = one ? one.text : '';
+  el.leText.disabled = !one;
+  el.leSelection.textContent = !cells.length ? 'No cell selected.'
+    : one ? `Row ${one.row + 1}, column ${one.col + 1}${one.row_span > 1 || one.col_span > 1 ? ` (merged ${one.row_span}×${one.col_span})` : ''}`
+      : `${cells.length} cells selected (rows ${r.r0 + 1}–${r.r1 + 1}, columns ${r.c0 + 1}–${r.c1 + 1})`;
+}
+
+/**
+ * Select a header cell, or (with Shift) the block from the last selected cell to it.
+ * @param {MouseEvent} e The click.
+ */
+function headerClicked(e) {
+  const th = e.target.closest('th[data-index]');
+  if (!th) return;
+  const cell = explicitHeader(layoutEditor.draft).header[Number(th.dataset.index)];
+  const at = { row: cell.row, col: cell.col };
+  if (!e.shiftKey || !layoutEditor.anchor) layoutEditor.anchor = at;
+  layoutEditor.rect = selectionRect(explicitHeader(layoutEditor.draft), layoutEditor.anchor, at);
+  renderHeaderEditor();
+  if (!e.shiftKey && !el.leText.disabled) el.leText.focus();
+}
+
+/**
+ * Apply a header operation to the selection.
+ * @param {(layout:object, rect:object)=>object} operation Returns the new layout.
+ * @param {(rect:object)=>{row:number,col:number}|null} [nextAt] The cell to select afterwards
+ *   (null: none; default: the same block, grown to whole cells of the new header).
+ */
+function changeHeader(operation, nextAt) {
+  const rect = layoutEditor.rect;
+  if (!rect) return;
+  changeLayout((layout) => {
+    const result = explicitHeader(operation(layout, rect));
+    const at = nextAt ? nextAt(rect) : undefined;
+    if (at === null) layoutEditor.rect = null;
+    else if (at) layoutEditor.rect = selectionRect(result, at, at);
+    else layoutEditor.rect = selectionRect(result, { row: rect.r0, col: rect.c0 }, { row: rect.r1, col: rect.c1 });
+    if (at) layoutEditor.anchor = at;
+    return result;
+  });
 }
 
 /**
@@ -2057,6 +2143,7 @@ function layoutColumnsClicked(e) {
   const part = Number(button.dataset.part);
   const action = button.dataset.action;
   changeLayout((layout) => {
+    if (['left', 'right', 'remove'].includes(action)) layoutEditor.rect = null; // the selected cells move
     if (action === 'left' || action === 'right') return moveLayoutColumn(layout, i, action === 'left' ? -1 : 1);
     if (action === 'remove') return removeLayoutColumn(layout, i);
     const oldLabel = layoutColumnLabel(layout.columns[i]);
@@ -2113,6 +2200,7 @@ async function importLayout(file = '', sheet = '') {
   try {
     const result = await sendJson('/api/modes/import-layout', 'POST', { mode: collectMode(), file, sheet });
     layoutEditor.draft = compactLayout(result.layout);
+    layoutEditor.rect = null;
     el.leState.textContent = `Imported from ${result.source} (not saved yet)`;
   } catch (err) {
     el.leError.textContent = err.message;
@@ -2198,6 +2286,40 @@ function bindLayoutEditorEvents() {
   el.leSave.addEventListener('click', saveLayout);
   el.leClose.addEventListener('click', () => closeLayoutEditor());
   el.le.addEventListener('cancel', closeLayoutEditor);
+  el.leHeader.addEventListener('click', headerClicked);
+  el.leMerge.addEventListener('click', () => changeHeader(mergeCells));
+  el.leSplit.addEventListener('click', () => changeHeader(splitCells));
+  for (const [select, key] of [[el.leAlign, 'align'], [el.leValign, 'valign'], [el.leRotation, 'rotation']]) {
+    select.addEventListener('change', () => {
+      if (select.value === '' && key !== 'rotation') return; // "—" (mixed) is not a choice
+      if (select.value === 'mixed') return;
+      changeHeader((layout, rect) => setCellProps(layout, rect, { [key]: select.value }));
+    });
+  }
+  // A new level: select its cell at the selection's left edge, ready for typing.
+  el.leRowAbove.addEventListener('click', () => changeHeader(
+    (layout, rect) => insertHeaderRow(layout, rect.r0), (rect) => ({ row: rect.r0, col: rect.c0 })));
+  el.leRowBelow.addEventListener('click', () => changeHeader(
+    (layout, rect) => insertHeaderRow(layout, rect.r1 + 1), (rect) => ({ row: rect.r1 + 1, col: rect.c0 })));
+  el.leRowRemove.addEventListener('click', () => changeHeader((layout, rect) => {
+    let next = layout;
+    for (let r = rect.r1; r >= rect.r0; r -= 1) next = removeHeaderRow(next, r); // from the bottom: rows keep their numbers
+    return next;
+  }, () => null));
+
+  el.leRowHeight.addEventListener('change', () => {
+    const value = el.leRowHeight.value === '' ? null : Number(el.leRowHeight.value);
+    if (el.leRowHeight.validity.badInput || (value !== null && !(value > 0 && value <= 1000))) return;
+    changeHeader((layout, rect) => {
+      let next = layout;
+      for (let r = rect.r0; r <= rect.r1; r += 1) next = setRowHeight(next, r, value);
+      return next;
+    });
+  });
+  el.leText.addEventListener('input', () => {
+    // Typing: change the one selected cell; redraw the grid (the text box keeps the focus).
+    changeHeader((layout, rect) => setCellProps(layout, rect, { text: el.leText.value }));
+  });
 }
 
 /** Wire up the mode picker and editor. */
