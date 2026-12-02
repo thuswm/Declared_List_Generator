@@ -32,8 +32,8 @@ from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
-    PATH_FIELDS, TEXT_FIELDS, InputSpec, ModeError, apply_mode, effective_settings, list_modes, load_mode, mode_path,
-    parse_mode, save_mode,
+    PATH_FIELDS, TEXT_FIELDS, InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, layout_from_spec,
+    list_modes, load_mode, mode_path, parse_mode, save_mode,
 )
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
@@ -775,11 +775,17 @@ def create_app(
         skip = now.table_layout_sheet if now.table_layout_file is None else None
         return ExcelItemSource(now.items_file, id_column=now.id_column, skip_sheet=skip)
 
-    def load_data(now: Config | None = None) -> tuple[ItemTable, TableLayout | None]:
+    def load_data(
+        now: Config | None = None, mode_layout: tuple[LayoutSpec, str] | None = None
+    ) -> tuple[ItemTable, TableLayout | None]:
         """Read the item database and the Word table layout (fresh each call).
+
+        The layout comes from the active mode's ``layout`` if it has one,
+        else from the layout file or sheet (or none: the automatic table).
 
         Args:
             now: Settings to use instead of the current ones (e.g. a mode being edited).
+            mode_layout: With ``now``: that mode's layout and its name for messages.
 
         Returns:
             The table (with the layout's columns merged in) and the layout,
@@ -788,10 +794,16 @@ def create_app(
         Raises:
             HTTPException: 500 if the database or the layout sheet cannot be used.
         """
-        now = now or current()
+        if now is None:
+            settings = effective_settings(cfg)
+            now = settings.config
+            if settings.mode is not None and settings.mode.layout is not None:
+                mode_layout = (settings.mode.layout, f"mode '{settings.mode_name}'")
         try:
             table = source(now).load()
-            if now.table_layout_file is None:
+            if mode_layout is not None:
+                layout = layout_from_spec(*mode_layout)
+            elif now.table_layout_file is None:
                 layout = load_layout(now.items_file, now.table_layout_sheet, required=False)
             else:
                 layout = load_layout(now.table_layout_file, now.table_layout_sheet, required=True)
@@ -887,7 +899,7 @@ def create_app(
                                   rotation=c.rotation, align=c.align, valign=c.valign)
                    for c in cells],
             widths=[round(w / total, 4) for w in weights], warnings=warnings,
-            excel_width_cm=round(layout.excel_width_cm, 1) if layout else None,
+            excel_width_cm=round(layout.excel_width_cm, 1) if layout and layout.from_excel else None,
             word_width_cm=None if word_width is None else round(word_width, 1),
             excel_font_size=excel_font, word_font_size=word_font,
         )
@@ -1382,8 +1394,9 @@ def create_app(
         overrides: list[str] = []
         if mode is not None:
             overrides = [n for n in (*TEXT_FIELDS, *PATH_FIELDS) if getattr(mode, n)]
-            if mode.items_file and "table_layout_file" not in overrides:
-                overrides.append("table_layout_file")  # the mode's database brings its own layout sheet
+            if (mode.items_file or mode.layout is not None) and "table_layout_file" not in overrides:
+                # The mode's database brings its own layout sheet; a mode layout replaces any.
+                overrides.append("table_layout_file")
         return ModesResponse(
             modes_dir=str(cfg.modes_dir) if cfg.modes_dir else "", selected=cfg.active_mode,
             active=settings.mode_name, warning=settings.warning,
@@ -1472,7 +1485,7 @@ def create_app(
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         now = apply_mode(cfg, mode, modes_folder())
-        table, layout = load_data(now)
+        table, layout = load_data(now, (mode.layout, "the mode") if mode.layout is not None else None)
         inputs = [c.name for c in table.columns if c.user_input]
         if layout is not None:
             # Word table order first: the editor lists them as the document shows them.

@@ -140,7 +140,8 @@ class LayoutColumn:
         user_input: True if the name ended in ``*``.
         blank: True if the column is exported empty (``\\blank``, an empty cell, or
             a name the database lacks).
-        ref: Excel cell of the mapping name, e.g. ``C5`` (for messages).
+        ref: Where the column is defined, for messages: ``cell C5`` (the
+            mapping cell of a layout sheet) or ``column 3`` (a mode's layout).
         parts: For a combined column (``A + B``): the database columns whose
             values it joins, in order; ``name`` is then ``"A + B"`` with the
             database's spelling and is the items' value key. Empty otherwise.
@@ -176,6 +177,8 @@ class TableLayout:
             the sheet stores none (empty list: none known).
         header_font_size: Most common font size (pt) of the header text in
             the sheet; None when not known.
+        from_excel: True for a layout sheet; False for a mode's layout (made
+            in DLG's editor), which has no Excel widths or font sizes.
     """
 
     columns: list[LayoutColumn]
@@ -186,6 +189,12 @@ class TableLayout:
     warnings: list[str] = field(default_factory=list)
     row_heights: list[float | None] = field(default_factory=list)
     header_font_size: float | None = None
+    from_excel: bool = True
+
+    @property
+    def title(self) -> str:
+        """Name of the layout for messages, e.g. ``Layout sheet items.xlsx › Word layout``."""
+        return f"Layout sheet {self.source}" if self.from_excel else f"Table layout of {self.source}"
 
     @property
     def excel_width_cm(self) -> float:
@@ -307,7 +316,7 @@ def parse_layout(ws: Worksheet, source: str) -> TableLayout:
         ref = f"{get_column_letter(c)}{map_row}"
         name = text.get((map_row, c), "")
         if is_blank_marker(name):
-            columns.append(LayoutColumn(name="", blank=True, ref=ref))
+            columns.append(LayoutColumn(name="", blank=True, ref=f"cell {ref}"))
             continue
         if not name:
             # A gap is most likely a forgotten name, so it is exported blank but reported.
@@ -315,7 +324,7 @@ def parse_layout(ws: Worksheet, source: str) -> TableLayout:
                 f"Cell {ref} in the mapping row is empty: that Word column stays blank. "
                 f"Type '{BLANK_MARKER}' there if it is meant to be blank."
             )
-            columns.append(LayoutColumn(name="", blank=True, ref=ref))
+            columns.append(LayoutColumn(name="", blank=True, ref=f"cell {ref}"))
             continue
         user_input = name.endswith(INPUT_MARKER)
         if user_input:
@@ -332,7 +341,7 @@ def parse_layout(ws: Worksheet, source: str) -> TableLayout:
                 f"Layout sheet {source}: column '{name}' is mapped twice (cell {ref}). "
                 f"For several blank columns write '{BLANK_MARKER}' in each."
             )
-        columns.append(LayoutColumn(name=name, user_input=user_input, ref=ref))
+        columns.append(LayoutColumn(name=name, user_input=user_input, ref=f"cell {ref}"))
 
     in_table = [r for r, c in text if r < map_row and first_col <= c <= last_col]
     first_row = min(in_table, default=map_row)
@@ -610,28 +619,27 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
         if mapped.blank:
             word_columns.append(mapped)
             continue
-        existing = _match_column(mapped, by_name, layout.source)
-        if existing is None and COMBINE_SEPARATOR.search(mapped.name):
-            combined = _combine(mapped, by_name, table.id_column, layout.source, warnings)
+        # A mode's layout names the parts itself; a layout sheet writes "A + B" in one cell.
+        existing = None if mapped.parts else _match_column(mapped, by_name, layout.title)
+        if mapped.parts or (existing is None and COMBINE_SEPARATOR.search(mapped.name)):
+            combined = _combine(mapped, by_name, table.id_column, layout.title, warnings)
             if combined.name in used:
                 raise LayoutError(
-                    f"Layout sheet {layout.source}: cells {used[combined.name]} and {mapped.ref} "
-                    f"both map '{combined.name}'."
+                    f"{layout.title}: {used[combined.name]} and {mapped.ref} both map '{combined.name}'."
                 )
             used[combined.name] = mapped.ref
             word_columns.append(combined)
             continue
         if existing is not None and existing.name != mapped.name:
             warnings.append(
-                f"Column '{mapped.name}' (cell {mapped.ref}) matched the database column '{existing.name}' "
+                f"Column '{mapped.name}' ({mapped.ref}) matched the database column '{existing.name}' "
                 "(case or spaces differ)."
             )
             mapped = replace(mapped, name=existing.name)
         if existing is not None:
             if existing.name in used:
                 raise LayoutError(
-                    f"Layout sheet {layout.source}: cells {used[existing.name]} and {mapped.ref} "
-                    f"both map the column '{existing.name}'."
+                    f"{layout.title}: {used[existing.name]} and {mapped.ref} both map the column '{existing.name}'."
                 )
             used[existing.name] = mapped.ref
         word_columns.append(mapped)
@@ -639,7 +647,7 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
             if not mapped.user_input:
                 available = ", ".join(c.name for c in table.columns) or "(none)"
                 warnings.append(
-                    f"Column '{mapped.name}' (cell {mapped.ref}) is not in the item database: that Word column "
+                    f"Column '{mapped.name}' ({mapped.ref}) is not in the item database: that Word column "
                     f"stays blank. Available columns: {available}. (Add '*' to type it in the tool, "
                     f"or write '{BLANK_MARKER}' for a blank column.)"
                     + (" To combine columns, write spaces around the '+': 'A + B'." if "+" in mapped.name else "")
@@ -653,7 +661,7 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
         elif mapped.user_input and not existing.user_input:
             if existing.name == table.id_column:
                 raise LayoutError(
-                    f"Layout sheet {layout.source}: the ID column '{existing.name}' cannot be an input column."
+                    f"{layout.title}: the ID column '{existing.name}' cannot be an input column."
                 )
             existing.user_input = True
     inputs = {c.name for c in columns if c.user_input}
@@ -663,7 +671,7 @@ def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, Tabl
         typed = [p for p in column.parts if p in inputs]
         if typed:
             raise LayoutError(
-                f"Layout sheet {layout.source}: cell {column.ref} combines the input column '{typed[0]}'; "
+                f"{layout.title}: {column.ref} combines the input column '{typed[0]}'; "
                 "only database columns can be combined."
             )
     items = []
@@ -699,23 +707,24 @@ def _combine(
         mapped: The mapping-row column; its name holds the parts.
         by_name: Database columns by exact name.
         id_column: Name of the ID column (cannot be combined).
-        source: Layout origin, for messages.
+        source: Layout title, for messages (see :attr:`TableLayout.title`).
         warnings: Collects loose matches and missing parts.
 
     Returns:
         The combined column (``parts`` set, ``name`` = parts joined), or a
-        blank column if a part is not in the database.
+        blank column if a part is not in the database. The parts come from
+        ``mapped.parts`` if set (a mode's layout), else from splitting the name.
 
     Raises:
         LayoutError: If the cell is an input column, a part is empty, marked
             ``*``, the ID column, or named twice.
     """
-    where = f"Layout sheet {source}: cell {mapped.ref}"
+    where = f"{source}: {mapped.ref}"
     if mapped.user_input:
         raise LayoutError(f"{where}: a combined column cannot be an input column ('*').")
     parts: list[str] = []
     missing: list[str] = []
-    for text in COMBINE_SEPARATOR.split(mapped.name):
+    for text in mapped.parts or COMBINE_SEPARATOR.split(mapped.name):
         text = text.strip()
         if not text or text.endswith(INPUT_MARKER):
             raise LayoutError(f"{where}: '{text or '(empty)'}' cannot be combined; name database columns only.")
@@ -725,7 +734,7 @@ def _combine(
             continue
         if column.name != text:
             warnings.append(
-                f"Column '{text}' (cell {mapped.ref}) matched the database column '{column.name}' "
+                f"Column '{text}' ({mapped.ref}) matched the database column '{column.name}' "
                 "(case or spaces differ)."
             )
         if column.name == id_column:
@@ -738,7 +747,7 @@ def _combine(
     if missing:
         names = ", ".join(f"'{m}'" for m in missing)
         warnings.append(
-            f"Combined column '{mapped.name}' (cell {mapped.ref}): {names} not in the item database; "
+            f"Combined column '{mapped.name}' ({mapped.ref}): {names} not in the item database; "
             "that Word column stays blank."
         )
         return replace(mapped, blank=True)
@@ -785,7 +794,7 @@ def _match_column(mapped: LayoutColumn, by_name: dict[str, Column], source: str)
     if len(loose) > 1:
         names = ", ".join(f"'{c.name}'" for c in loose)
         raise LayoutError(
-            f"Layout sheet {source}: column '{mapped.name}' (cell {mapped.ref}) matches several "
+            f"{source}: column '{mapped.name}' ({mapped.ref}) matches several "
             f"database columns ({names}); write the name exactly as in the database."
         )
     return loose[0] if loose else None

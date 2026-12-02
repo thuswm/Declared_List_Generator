@@ -16,6 +16,11 @@ e.g. on a network drive); its **name is the file name** without ``.json``.
   that database (a database and its layout belong together), not from the
   personal layout file.
 * Without an active mode, DLG works with the personal settings only.
+* ``layout`` (format version 2) is the Word table layout made in DLG's
+  editor: the Word columns with their mapping and widths, and the header
+  cells. It wins over any layout file or sheet (see :class:`LayoutSpec`).
+  A mode without a layout is still written as version 1, so DLG 0.9.0 can
+  read it.
 
 Example::
 
@@ -36,17 +41,26 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from dlg.config import Config
+from dlg.layout import EXCEL_DEFAULT_WIDTH, HeaderCell, LayoutColumn, TableLayout
 from dlg.sessions import WINDOWS_RESERVED_NAMES
 
 #: Value of ``kind`` that marks a JSON file as a mode file (sessions are JSON too).
 MODE_KIND = "dlg-mode"
 
-#: Current mode file format version.
-MODE_SCHEMA_VERSION = 1
+#: Current mode file format version (2 added ``layout``).
+MODE_SCHEMA_VERSION = 2
+
+#: Format version written for a mode without a layout, so older DLGs can still read it.
+MODE_SCHEMA_VERSION_NO_LAYOUT = 1
+
+#: Most header rows and Word columns a layout may have (only to catch mistakes).
+MAX_HEADER_ROWS = 20
+MAX_LAYOUT_COLUMNS = 100
 
 #: File name extension of mode files.
 MODE_SUFFIX = ".json"
@@ -108,6 +122,157 @@ class InputSpec(BaseModel):
         return self
 
 
+class LayoutColumnSpec(BaseModel):
+    """One Word column of a mode's layout: where its values come from, and its width.
+
+    Exactly one of ``source``, ``input`` and ``blank`` is set.
+
+    Attributes:
+        source: A database column, or a list of them: a **combined** cell,
+            their values one per line (one name in a list counts as a plain column).
+        input: An input column: typed in DLG per item (it need not exist in the database).
+        blank: A Word column that stays empty.
+        width: Width relative to the other columns (the table fills the page width).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    source: str | list[str] | None = None
+    input: str = ""
+    blank: bool = False
+    width: float = Field(default=EXCEL_DEFAULT_WIDTH, gt=0, le=1000)
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> LayoutColumnSpec:
+        """Exactly one source kind; names stripped; a one-name list is a plain column."""
+        if isinstance(self.source, list):
+            names = [n.strip() for n in self.source]
+            if not names or not all(names):
+                raise ValueError("a combined column needs column names")
+            if len(set(names)) != len(names):
+                raise ValueError(f"a combined column names a column twice: {', '.join(names)}")
+            self.source = names[0] if len(names) == 1 else names
+        elif isinstance(self.source, str):
+            self.source = self.source.strip() or None
+        self.input = self.input.strip().rstrip("*").rstrip()
+        kinds = (self.source is not None) + bool(self.input) + self.blank
+        if kinds != 1:
+            raise ValueError("set exactly one of 'source', 'input' and 'blank'")
+        return self
+
+    @property
+    def label(self) -> str:
+        """The column as a mapping name: ``A``, ``A + B``, the input name, or ''."""
+        if isinstance(self.source, list):
+            return " + ".join(self.source)
+        return self.source or self.input
+
+
+class HeaderCellSpec(BaseModel):
+    """One (possibly merged) header cell of a mode's layout.
+
+    Attributes:
+        row: Header row, from 0 (top).
+        col: Word column, from 0 (left).
+        row_span: Rows the cell covers (merged down).
+        col_span: Columns the cell covers (merged across).
+        text: Cell text; ``\n`` is a line break.
+        align: ``left``, ``center``, ``right`` or ``justify``.
+        valign: ``top``, ``center`` or ``bottom``.
+        rotation: '' (horizontal), ``down`` (reads top to bottom) or ``up``.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    row: int = Field(ge=0, lt=MAX_HEADER_ROWS)
+    col: int = Field(ge=0, lt=MAX_LAYOUT_COLUMNS)
+    row_span: int = Field(default=1, ge=1)
+    col_span: int = Field(default=1, ge=1)
+    text: str = Field(default="", max_length=1000)
+    align: Literal["left", "center", "right", "justify"] = "left"
+    valign: Literal["top", "center", "bottom"] = "bottom"
+    rotation: Literal["", "up", "down"] = ""
+
+
+class LayoutSpec(BaseModel):
+    """A Word table layout made in DLG's editor (a mode's ``layout``).
+
+    Attributes:
+        columns: The Word columns, left to right.
+        header: The header cells; together they cover every header row and
+            column exactly once. Empty: one header row with the column names.
+        row_heights: Minimum height (pt) per header row; None = automatic.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    columns: list[LayoutColumnSpec] = Field(min_length=1, max_length=MAX_LAYOUT_COLUMNS)
+    header: list[HeaderCellSpec] = Field(default_factory=list)
+    row_heights: list[float | None] = Field(default_factory=list, max_length=MAX_HEADER_ROWS)
+
+    @model_validator(mode="after")
+    def _check_grid(self) -> LayoutSpec:
+        """The header cells must cover the grid of header rows × columns exactly once."""
+        width = len(self.columns)
+        rows = max((c.row + c.row_span for c in self.header), default=1)
+        if rows > MAX_HEADER_ROWS:
+            raise ValueError(f"at most {MAX_HEADER_ROWS} header rows")
+        owner: dict[tuple[int, int], int] = {}
+        for i, cell in enumerate(self.header):
+            if cell.col + cell.col_span > width:
+                raise ValueError(f"header cell at row {cell.row + 1}, column {cell.col + 1} reaches past the "
+                                 f"last column ({width})")
+            for r in range(cell.row, cell.row + cell.row_span):
+                for c in range(cell.col, cell.col + cell.col_span):
+                    if (r, c) in owner:
+                        raise ValueError(f"header cells overlap at row {r + 1}, column {c + 1}")
+                    owner[(r, c)] = i
+        if self.header:
+            missing = [(r, c) for r in range(rows) for c in range(width) if (r, c) not in owner]
+            if missing:
+                r, c = missing[0]
+                raise ValueError(f"no header cell covers row {r + 1}, column {c + 1}")
+        if len(self.row_heights) > rows:
+            raise ValueError(f"{len(self.row_heights)} row heights for {rows} header row(s)")
+        if any(h is not None and not 0 < h <= 1000 for h in self.row_heights):
+            raise ValueError("row heights must be between 0 and 1000 pt")
+        return self
+
+
+def layout_from_spec(spec: LayoutSpec, source: str) -> TableLayout:
+    """Turn a mode's layout into DLG's internal table layout (as a layout sheet gives).
+
+    Args:
+        spec: The mode's layout (validated).
+        source: Its name for messages and the GUI, e.g. ``mode 'Rig'``.
+
+    Returns:
+        The layout, before :func:`dlg.layout.apply_layout` matches it to the database.
+    """
+    columns: list[LayoutColumn] = []
+    for i, col in enumerate(spec.columns):
+        ref = f"column {i + 1}"
+        if col.blank:
+            columns.append(LayoutColumn(name="", blank=True, ref=ref))
+        elif col.input:
+            columns.append(LayoutColumn(name=col.input, user_input=True, ref=ref))
+        elif isinstance(col.source, list):
+            columns.append(LayoutColumn(name=col.label, ref=ref, parts=tuple(col.source)))
+        else:
+            columns.append(LayoutColumn(name=col.source or "", ref=ref))
+    if spec.header:
+        cells = [HeaderCell(row=c.row, col=c.col, text=c.text, row_span=c.row_span, col_span=c.col_span,
+                            rotation=c.rotation, align=c.align, valign=c.valign) for c in spec.header]
+        cells.sort(key=lambda cell: (cell.row, cell.col))
+    else:
+        # Like a layout sheet with only its mapping row: the column names are the header.
+        cells = [HeaderCell(0, i, col.label, valign="bottom") for i, col in enumerate(spec.columns)]
+    rows = max((c.row + c.row_span for c in cells), default=1)
+    heights = list(spec.row_heights) + [None] * (rows - len(spec.row_heights))
+    return TableLayout(columns=columns, header_rows=rows, cells=cells, widths=[c.width for c in spec.columns],
+                       source=source, row_heights=heights, from_excel=False)
+
+
 class Mode(BaseModel):
     """The contents of a mode file (paths as written, see :func:`apply_mode`).
 
@@ -124,6 +289,8 @@ class Mode(BaseModel):
         sessions_dir: "My sessions" folder ('' = personal setting).
         global_sessions_dir: Shared session library ('' = personal setting).
         inputs: Options and defaults per input column name.
+        layout: The Word table layout made in DLG's editor (None = from the
+            layout file/sheet as without a mode).
     """
 
     model_config = ConfigDict(extra="ignore")  # fields of newer versions do not block older DLGs
@@ -139,6 +306,7 @@ class Mode(BaseModel):
     sessions_dir: str = ""
     global_sessions_dir: str = ""
     inputs: dict[str, InputSpec] = Field(default_factory=dict)
+    layout: LayoutSpec | None = None
 
     @field_validator(*PATH_FIELDS, *TEXT_FIELDS, "description")
     @classmethod
@@ -298,7 +466,10 @@ def save_mode(mode: Mode, path: Path) -> None:
         ModeError: If the file cannot be written.
     """
     data = mode.model_dump()
-    data["kind"], data["schema_version"] = MODE_KIND, MODE_SCHEMA_VERSION
+    if mode.layout is None:
+        del data["layout"]  # and version 1: DLG 0.9.0 can still use the mode
+    version = MODE_SCHEMA_VERSION if mode.layout is not None else MODE_SCHEMA_VERSION_NO_LAYOUT
+    data["kind"], data["schema_version"] = MODE_KIND, version
     tmp = path.with_name(f"~{path.stem}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

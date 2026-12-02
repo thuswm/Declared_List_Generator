@@ -3,7 +3,15 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
-## 2026-12-02 – Plan for the table layout editor (0.10.0, proposed)
+## 2026-12-02 – Layout in the mode file (0.10.0 step 1)
+- Format (`modes.LayoutSpec`, in `Mode.layout`): `columns` = list of `{source | input | blank, width}` (exactly one kind; `source` a name or a **list** = combined cell; a one-name list is a plain column; `input` loses a trailing `*`; `width` relative, > 0, default Excel's 8.43); `header` = list of cells `{row, col, row_span, col_span, text, align, valign, rotation}` (defaults left / bottom / horizontal, as Excel); `row_heights` = pt or null per header row. Validated: the cells cover rows × columns **exactly once** (gap, overlap, past the last column are errors), ≤ 20 header rows, ≤ 100 columns, as many heights as rows at most. An empty `header` = one row with the column names (like a sheet with only its mapping row).
+- **Mode format version 2** only when the mode has a layout; a mode without one is still written as version 1 without a `layout` key, so DLG 0.9.0 keeps reading it. Version 1 files load unchanged.
+- `layout_from_spec` builds the same `TableLayout` as a layout sheet (`from_excel=False`), so docgen, review, docread and *Check Word table…* are unchanged. A mode layout wins over the layout file/sheet (`load_data`; also for the editor's unsaved mode in `/api/modes/columns`). `overrides` then lists `table_layout_file` ("sets: table layout").
+- Combined columns: `LayoutColumn.parts` set by the spec; `apply_layout` combines them **as listed** (no exact-name check, no splitting of " + "), so a list always means "combine" and a plain name always one column. All other mapping rules (missing column → blank + warning, ID/input columns cannot be combined, a column mapped twice) are the same code as for sheets.
+- Messages: `LayoutColumn.ref` now holds the place text (`cell C5` / `column 3`) and `TableLayout.title` the layout's name (`Layout sheet …` / `Table layout of mode 'Rig'`), so errors read naturally for both. *Check Word table…* shows no "Excel ≈ cm" for a mode layout.
+- GUI: the mode editor keeps a loaded `layout` and sends it back on *Save* (it would otherwise be dropped); editing comes in steps 3–4.
+
+## 2026-12-02 – Plan for the table layout editor (0.10.0, approved)
 - User: the Excel layout/mapping sheet is too complicated for multi-level headers, combined cells and mapping quirks → an editor in DLG, layout saved in the mode file in an open format.
 - User's choices: keep Excel layouts working (No mode, older setups) **and** offer *Import from Excel*; editor layouts live **only in mode files** (No mode = today's behaviour); the editor is its **own large view** opened from *Edit modes…* (not a tab in the dialog).
 - Design: the mode's `layout` (mode format version 2) is a JSON form of the existing internal `TableLayout` (columns with mapping and widths, header cells with spans/alignment/rotation, row heights), so docgen, review, docread and *Check Word table…* need no changes. A mode `layout` wins over a layout file/sheet.

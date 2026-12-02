@@ -1591,8 +1591,11 @@ async function reloadForMode(what) {
   }
 }
 
-/** The mode editor's state: the mode's name ('' = new, not saved yet) and its last input specs. */
-const modeEditor = { name: '', inputs: {}, columns: [] };
+/**
+ * The mode editor's state: the mode's name ('' = new, not saved yet), its last input specs, the
+ * layout's input columns, and the mode's table layout (kept as it is: edited in its own view).
+ */
+const modeEditor = { name: '', inputs: {}, columns: [], layout: null };
 
 /** Build the editor's field rows once (labels, inputs, Browse buttons). */
 function buildModeFields() {
@@ -1653,6 +1656,7 @@ async function editMode(name) {
   modeEditor.name = name;
   modeEditor.inputs = mode.inputs || {};
   modeEditor.columns = [];
+  modeEditor.layout = mode.layout ?? null;
   const options = [new Option('New mode', '')];
   for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
   el.modePick.replaceChildren(...options);
@@ -1676,6 +1680,7 @@ function collectMode() {
     // Rows without any setting are left out, so the file lists only what the mode really sets.
     if (options.length || only || value) mode.inputs[tr.dataset.column] = { options, only_options: only, default: value };
   }
+  if (modeEditor.layout) mode.layout = modeEditor.layout; // not shown here, but must not be lost on Save
   return mode;
 }
 
@@ -1756,6 +1761,7 @@ async function saveMode(asNew) {
   }
   modeEditor.name = saved.name;
   modeEditor.inputs = saved.mode.inputs;
+  modeEditor.layout = saved.mode.layout ?? null;
   await loadModes();
   const options = [new Option('New mode', '')];
   for (const m of state.modes.modes) options.push(new Option(m.name, m.name));

@@ -40,9 +40,10 @@ def test_round_trip(tmp_path: Path) -> None:
                 inputs={"Checked by": InputSpec(options=["Ann", "Bob"], only_options=True, default="Ann")})
     path = tmp_path / "modes" / "Rig.json"
     save_mode(mode, path)
-    assert load_mode(path) == mode
+    assert load_mode(path).model_dump(exclude={"schema_version"}) == mode.model_dump(exclude={"schema_version"})
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert (data["kind"], data["schema_version"]) == (MODE_KIND, 1)
+    # Without a layout: version 1 and no "layout" key, so DLG 0.9.0 can still read it.
+    assert (data["kind"], data["schema_version"]) == (MODE_KIND, 1) and "layout" not in data
     assert list(tmp_path.joinpath("modes").iterdir()) == [path]  # no temporary file left
 
 
@@ -56,7 +57,7 @@ def test_unknown_fields_are_ignored_and_text_stripped(tmp_path: Path) -> None:
 @pytest.mark.parametrize("content, fragment", [
     ("{not json", "not valid JSON"),
     ({"schema_version": 1}, "not a DLG mode file"),
-    ({"kind": MODE_KIND, "schema_version": 2}, "made by a newer DLG"),
+    ({"kind": MODE_KIND, "schema_version": 3}, "made by a newer DLG"),
     (_mode(inputs={"Lot": {"options": [], "only_options": True}}), "needs at least one option"),
     (_mode(inputs={"Lot": {"options": ["A"], "only_options": True, "default": "B"}}), "'B' is not one of"),
     (_mode(inputs={"Lot": {}, "Lot*": {}}), "listed twice"),
