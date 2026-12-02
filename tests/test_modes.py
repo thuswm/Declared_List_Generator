@@ -360,8 +360,9 @@ def test_example_mode_file_works(tmp_path: Path) -> None:
     settings = effective_settings(cfg)
     assert settings.warning == ""
     assert settings.config.items_file.resolve() == (ROOT / "data" / "items.xlsx").resolve()
-    assert settings.config.table_layout_file.resolve() == (ROOT / "data" / "layout_example.xlsx").resolve()
+    assert settings.config.table_layout_file is None and settings.mode.layout is not None  # its own layout
     body = TestClient(create_app(cfg), client=LOCAL).get("/api/items").json()
-    assert body["mode"] == "Example"
+    assert body["mode"] == "Example" and body["layout"] == "mode 'Example'"
+    assert body["word_columns"][1] == "Name + Description"
     assert body["input_options"]["Checked by"]["default"] == "Ann"
     assert set(body["input_options"]) == {"Checked by", "Serial number"}

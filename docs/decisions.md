@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Release 0.10.0
+- The example mode now has a layout of its own (version 2), generated with DLG's import from `data/layout_example.xlsx`, with *Designation* changed to the combined cell Name + Description to show that feature; its `table_layout_file`/`sheet` are empty (the mode layout replaces them). The example layout sheet stays for *No mode* and as import source.
+- The WYSIWYG idea leaves the backlog (done); editor follow-ups (undo, copy between modes, drag widths, …) are listed there instead.
+- Released as a pre-release; the checks for 0.10.0, 0.9.0 and 0.8.0 are listed in `PLAN.md`.
+
 ## 2026-12-02 – Layout editor view: header (0.10.0 step 4)
 - Header operations are pure functions in logic.js (unit-tested), all keeping every header row × column covered exactly once: `explicitHeader` (an empty header = the column names becomes real cells on the first edit), `selectionRect` (a block **grows until it contains whole merged cells**, so every operation works on whole cells), `mergeCells` (keeps the top-left cell's format and its text, or else the first non-empty text), `splitCells` (text and format stay in the top-left part; the others get the format, no text), `setCellProps`, `insertHeaderRow` (a cell merged down across the new level grows; elsewhere empty cells), `removeHeaderRow` (merged cells shrink; the last level cannot go), `setRowHeight` (trailing automatic heights trimmed; heights move with inserted/removed levels).
 - GUI: the header grid is drawn with the same function as the preview (cells tagged with their index); click selects a cell, Shift+click the block from the last click. Toolbar: *Merge* (≥ 2 cells), *Split* (a merged cell selected), Horizontal / Vertical / Rotation (show the value when all selected cells agree, else "—"), *+ Level above/below* (selects the new level's cell at the block's left edge), *Remove level* (all levels of the selection), *Height of selected level(s)* (pt; empty = automatic; applies to every level the selection covers, so a cell merged down over two levels sets both). *Cell text* edits the one selected cell (a merged cell counts as one); Enter = line break.

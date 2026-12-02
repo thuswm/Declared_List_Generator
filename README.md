@@ -149,8 +149,9 @@ e.g. on a network drive).
 - A mode file that is missing or broken does not stop DLG: your own settings
   are used, and a warning says why.
 - **Try it:** set *Modes folder* to the project's `modes` folder and choose
-  **Example** in the header. It uses the example database, layout and
-  template; *Checked by* becomes a drop-down (default *Ann*) and *Serial
+  **Example** in the header. It uses the example database and template with a
+  two-level table layout made in DLG (*Designation* combines Name and
+  Description); *Checked by* becomes a drop-down (default *Ann*) and *Serial
   number* offers a suggestion.
 - **Input columns with options:** in a selected row, a column with *Only
   these* is a drop-down; other options are offered as suggestions while you
@@ -163,6 +164,37 @@ e.g. on a network drive).
   choose a listed value to fix it.
 - Saved sessions record the mode in use. Loading a session saved with
   another mode (or without one) shows a notice.
+
+### Table layout editor
+
+A mode can hold its own **Word table layout**, made in DLG instead of an
+Excel layout sheet: *Edit modes…* → **Edit table layout…** opens a large
+view. A mode's layout wins over any layout file or sheet; without a mode
+(or in a mode without a layout) the Excel layout sheet works as before.
+
+- **Getting started:** **Import from Excel** takes over the layout sheet the
+  mode would use (its layout file, else its database), **Import from file…**
+  another workbook's sheet; **Start with all database columns** begins with
+  one Word column per database column. Nothing is saved until **Save**.
+- **Columns** (left to right in Word): choose each column's source –
+  a *database column*, a *combined* cell (several database columns, one per
+  line; *+ part*, ◀ to reorder, ✕ to remove a part), an *input* column (typed
+  in DLG) or *blank* – and its **width** (relative: the table always fills the
+  page width). ◀ ▶ move a column, ✕ removes it, **+ Add column** adds one. A
+  name the database lacks stays visible with ⚠ (blank in Word, with a warning).
+- **Header:** click a cell to select it, **Shift+click** to select a block
+  (it always takes in whole merged cells). Type its **text** (Enter = new
+  line); **Merge** / **Split**; horizontal and vertical alignment; rotation
+  (±90°); **+ Level above / below**, **Remove level**, and the height of the
+  selected level(s) in pt. A column's own header cell follows its source as
+  long as you have not written other text there.
+- Adding a column inside a merged header cell widens it; moving a column out
+  of one is refused (split it first). The width line under the grid gives the
+  Word table's width in cm; warnings and errors are shown there too.
+- **Save** stores the layout in the mode file (format version 2; a mode
+  without a layout is still written as version 1, which DLG 0.9.0 can read).
+  **Remove layout** goes back to the layout sheet. *Close* (or Esc) asks
+  before discarding unsaved changes.
 
 ## Using it
 
@@ -338,7 +370,10 @@ and footers) is replaced by the configuration name entered in the tool, e.g.
 `Configuration: {{CONFIGURATION_NAME}}` as in the example template. Text boxes
 are not searched.
 
-**Word table layout (Excel sheet, optional).** Draws a multi-level table header
+**Word table layout (Excel sheet, optional).** Since 0.10.0 a mode can hold
+a layout made in DLG's own editor instead (see *Table layout editor*); the
+sheet keeps working without a mode, and **Import from Excel** takes it over.
+Draws a multi-level table header
 with merged cells. By default it is a sheet called `Word layout` in the item
 database workbook; Settings → *Table layout* / *Layout sheet* can point to
 another `.xlsx` and sheet. Example: `data/layout_example.xlsx` (written by

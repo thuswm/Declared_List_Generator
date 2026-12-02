@@ -4,10 +4,19 @@ Keep this file short (about one screen). Details live elsewhere:
 [decisions](docs/decisions.md) · [backlog](docs/backlog.md) · [changelog](CHANGELOG.md) · [archive](docs/archive/) · [README](README.md)
 
 ## Status
-- **Released:** `v0.9.0` (2026-12-02, pre-release) – combined cells, modes (shared setup files, editor), drop-downs and defaults for input columns. Plan: [docs/archive/release-0.9.0-plan.md](docs/archive/release-0.9.0-plan.md).
-- Earlier: `v0.8.0` (2026-12-02, documents open in Word), `v0.7.1`, `v0.7.0`, `v0.6.0`, `v0.5.0` – pre-releases; `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
-- **Open checks:** the two lists below (0.8.0 needs real Word); older ones (0.7.1, 0.7.0, …) in the [backlog](docs/backlog.md). *Open folder* confirmed working (2026-12-02).
-- **Next step:** 0.10.0 step 5 (release: README, layout guide, CHANGELOG, example mode with a layout, version, tag, checks). Steps 1–4 done.
+- **Released:** `v0.10.0` (2026-12-02, pre-release) – table layout editor; the layout is saved in the mode file. Plan: [docs/archive/release-0.10.0-plan.md](docs/archive/release-0.10.0-plan.md).
+- Earlier: `v0.9.0` (modes, combined cells, drop-downs), `v0.8.0` (documents open in Word), `v0.7.1`, `v0.7.0`, `v0.6.0`, `v0.5.0` – pre-releases; `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
+- **Open checks:** the three lists below (0.8.0 needs real Word); older ones (0.7.1, 0.7.0, …) in the [backlog](docs/backlog.md). *Open folder* confirmed working (2026-12-02).
+- **Next step:** no release planned. Wait for the Windows results, then plan the next release from them and the [backlog](docs/backlog.md).
+
+## Your checks on Windows (0.10.0)
+Checked here in a headless Firefox. Do the *First* step of the 0.9.0 list first (`git pull` on `main`, `pip install`), header shows v0.10.0.
+- [ ] Choose mode **Example** (modes folder = the project's `modes`): the Word table has two header levels and *Designation* = Name and Description in one cell; export and look at it in Word.
+- [ ] *Edit modes…* → your own mode → *Edit table layout…* → **Import from Excel** (your real layout sheet): the view shows your columns and header; *Save*; export → the Word table is the same as with the sheet.
+- [ ] Columns: change a source, make a combined cell (*+ part*, ◀, ✕), an input column, a blank one; widths; move (◀ ▶; moving out of a merged header cell is refused), remove, *+ Add column*.
+- [ ] Header: select (click, Shift+click a block), type text with a line break, *Merge* / *Split*, alignment, rotation, *+ Level above/below*, *Remove level*, level height; export and compare in Word (merges, rotated text, heights).
+- [ ] *Close* with unsaved changes asks; *Remove layout* goes back to the sheet; a mode without a layout still opens in DLG 0.9.0 if you have it somewhere (optional).
+- [ ] Is the editor easier than the Excel sheet for your real layout? What is missing? (→ `my_notes.md`)
 
 ## Your checks on Windows (0.9.0)
 Checked here in a headless Firefox. Tick or note findings in `my_notes.md`.
@@ -31,11 +40,3 @@ Tested here with a fake Word only. Tick or note findings in `my_notes.md`.
 - [ ] Read-only document (not checked out) → "check it out" message. Close the document in Word, then Update → "no longer open in Word".
 - [ ] *Review…* and *Save as new file* on a Word document.
 - [ ] Track Changes on: what happens (are the revisions acceptable?).
-
-## Release 0.10.0 – plan: table layout editor (approved 2026-12-02)
-The Excel layout sheet has become too complicated for multi-level headers, merges and mapping quirks. User's choices (2026-12-02): an editor in DLG; the layout is saved **in the mode file** (JSON), only modes use it; Excel layouts **keep working** (No mode, older setups) and can be **imported** once; the editor is its **own large view**, opened from *Edit modes…*. The export, *Review…*, reading documents back and *Check Word table…* already work on DLG's internal table description, not on Excel, so they stay unchanged. Each step: implement → test → tick → `docs/decisions.md`.
-1. [x] **Layout in the mode file (backend):** mode format version 2 adds `layout`: the Word columns in order, each mapped to a database column, a combination of columns (one per line), an input column (typed in DLG) or blank, with a relative width; the header rows as cells with text, position, spans (merges), alignment and rotation; optional header row heights. Validated (cells cover the header grid exactly, no overlaps). It becomes the same internal layout an Excel sheet gives; a mode's `layout` wins over any layout file/sheet. Version 1 mode files still load. A mapped column the database no longer has → blank column + warning (as today).
-2. [x] **Import from Excel:** turn an existing layout sheet (layout file + sheet, or the mode's database) into that `layout`, with the usual warnings, so current layouts carry over. Button in the editor.
-3. [x] **Editor view – columns and mapping:** a full-page *Table layout* view from *Edit modes…*. Columns: add, remove, move left/right; per column choose the source from the database's columns (several = combined, order adjustable), an input column (name), or blank; width. A live preview of the Word table (as *Check Word table…*: widths in % and cm, font sizes).
-4. [x] **Editor view – header:** header levels (add/remove rows), type cell text (line breaks allowed), select a rectangle of cells → *Merge* / *Split*, horizontal and vertical alignment, rotation (±90°), row height. *Save* stores the layout in the mode (with the mode's other fields); *Cancel*.
-5. [ ] **Release:** README (layout editor; Excel sheet as the alternative), layout guide, CHANGELOG, the example mode gets a layout, version 0.10.0, tag, archive this plan, checks in this file, push.
