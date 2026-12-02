@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Plan for the table layout editor (0.10.0, proposed)
+- User: the Excel layout/mapping sheet is too complicated for multi-level headers, combined cells and mapping quirks → an editor in DLG, layout saved in the mode file in an open format.
+- User's choices: keep Excel layouts working (No mode, older setups) **and** offer *Import from Excel*; editor layouts live **only in mode files** (No mode = today's behaviour); the editor is its **own large view** opened from *Edit modes…* (not a tab in the dialog).
+- Design: the mode's `layout` (mode format version 2) is a JSON form of the existing internal `TableLayout` (columns with mapping and widths, header cells with spans/alignment/rotation, row heights), so docgen, review, docread and *Check Word table…* need no changes. A mode `layout` wins over a layout file/sheet.
+
 ## 2026-12-02 – Release 0.9.0
 - Example mode `modes/Example.json` (tracked) with paths relative to `modes/` (`../data/items.xlsx`, `../data/layout_example.xlsx`, `../templates/…`); `Checked by` strict with default *Ann*, `Serial number` one suggestion. Tested by `test_example_mode_file_works`.
 - User's choice: `modes_dir` stays **unset by default** (no project `modes` folder as default), so updating changes nothing until a modes folder is chosen; the README tells how to try the example.
