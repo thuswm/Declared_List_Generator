@@ -221,3 +221,112 @@ def test_api_with_a_broken_mode_falls_back(tmp_path: Path) -> None:
     body = _client(tmp_path, "Gone").get("/api/items").json()
     assert body["source"] == "items.xlsx" and body["mode"] == ""
     assert "Mode 'Gone' cannot be used" in body["mode_warning"]
+
+
+# ---- step 3: switching, editing, sessions ------------------------------------
+
+def test_api_modes_list_and_switch(tmp_path: Path) -> None:
+    """GET lists the modes; PUT active switches (and is saved); broken modes are refused."""
+    client = _client(tmp_path, "")
+    modes = tmp_path / "share" / "modes"
+    _write(modes / "Broken.json", "{")
+    state = client.get("/api/modes").json()
+    assert (state["modes_dir"], state["selected"], state["active"]) == (str(modes), "", "")
+    assert [(m["name"], bool(m["error"])) for m in state["modes"]] == [("Broken", True), ("Other", False)]
+    assert state["sessions_dir"] == str(tmp_path / "mine")
+
+    state = client.put("/api/modes/active", json={"name": "Other"}).json()
+    assert (state["selected"], state["active"], state["warning"]) == ("Other", "Other", "")
+    # The mode sets the database (so the layout too) and My sessions.
+    assert state["overrides"] == ["items_file", "sessions_dir", "table_layout_file"]
+    assert state["sessions_dir"] == str(modes / "../sessions")
+    assert client.get("/api/items").json()["source"] == "rig items.xlsx"
+
+    r = client.put("/api/modes/active", json={"name": "Broken"})
+    assert r.status_code == 400 and "not valid JSON" in r.json()["detail"]
+    assert client.get("/api/modes").json()["active"] == "Other"  # unchanged
+    assert client.put("/api/modes/active", json={"name": "../x"}).status_code == 400
+    assert client.put("/api/modes/active", json={"name": ""}).json()["active"] == ""
+
+
+def test_api_switch_is_saved_in_config_toml(tmp_path: Path) -> None:
+    """The choice survives a restart."""
+    path = tmp_path / "config.toml"
+    modes = tmp_path / "modes"
+    _write(modes / "Rig.json", _mode())
+    cfg = load_config(path)
+    cfg.modes_dir = modes
+    client = TestClient(create_app(cfg, config_path=path), client=LOCAL)
+    assert client.put("/api/modes/active", json={"name": "Rig"}).status_code == 200
+    assert load_config(path).active_mode == "Rig"
+
+
+def test_api_modes_without_folder(tmp_path: Path) -> None:
+    """No modes folder: an empty list, and editing asks for the folder."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path / "s")), client=LOCAL)
+    state = client.get("/api/modes").json()
+    assert (state["modes_dir"], state["modes"]) == ("", [])
+    r = client.put("/api/modes/file", json={"name": "X", "mode": {}})
+    assert r.status_code == 400 and "modes folder" in r.json()["detail"]
+
+
+def test_api_mode_editor_round_trip(tmp_path: Path) -> None:
+    """Save a new mode, read it back, refuse a second save under the same name unless overwriting."""
+    client = _client(tmp_path, "")
+    body = {"name": "New one", "mode": {"description": "D", "id_column": "ID",
+                                        "inputs": {"Checked by": {"options": ["Ann", "Bob"], "only_options": True}}}}
+    r = client.put("/api/modes/file", json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["path"] == str(tmp_path / "share" / "modes" / "New one.json")
+    got = client.get("/api/modes/file", params={"name": "New one"}).json()
+    assert got["mode"]["description"] == "D"
+    assert got["mode"]["inputs"]["Checked by"] == {"options": ["Ann", "Bob"], "only_options": True, "default": ""}
+    assert "kind" not in got["mode"]
+    assert client.put("/api/modes/file", json=body).status_code == 409
+    assert client.put("/api/modes/file", json={**body, "overwrite": True}).status_code == 200
+    assert client.get("/api/modes/file", params={"name": "Gone"}).status_code == 404
+
+
+def test_api_mode_editor_reports_invalid_input(tmp_path: Path) -> None:
+    """A readable 400, naming the field."""
+    client = _client(tmp_path, "")
+    r = client.put("/api/modes/file", json={"name": "X", "mode": {
+        "inputs": {"Lot": {"options": ["A"], "only_options": True, "default": "B"}}}})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Mode 'X' is invalid: inputs.Lot: the default 'B' is not one of the options"
+    assert client.put("/api/modes/file", json={"name": "a:b", "mode": {}}).status_code == 400
+
+
+def test_api_mode_columns(tmp_path: Path) -> None:
+    """The editor learns the input columns of the mode's database and layout (as edited, unsaved)."""
+    client = _client(tmp_path, "")
+    layout = {"table_layout_file": str(ROOT / "data" / "layout_example.xlsx")}
+    r = client.post("/api/modes/columns", json={"mode": layout})
+    assert r.status_code == 200, r.text
+    assert r.json()["input_columns"] == ["Serial number", "Checked by"]
+    assert r.json()["source"] == "items.xlsx · layout_example.xlsx › Word layout"
+    # Relative paths: against the modes folder, as when saved.
+    r = client.post("/api/modes/columns", json={"mode": {"items_file": "../data/rig items.xlsx"}})
+    assert r.status_code == 200 and r.json()["source"] == "rig items.xlsx · automatic table"
+    r = client.post("/api/modes/columns", json={"mode": {"items_file": "missing.xlsx"}})
+    assert r.status_code == 500 and "missing.xlsx" in r.json()["detail"]
+
+
+def test_sessions_record_the_mode(tmp_path: Path) -> None:
+    """Saved sessions carry the active mode's name ('' without a mode)."""
+    client = _client(tmp_path, "")
+    assert client.post("/api/sessions", json={"name": "Plain", "selected_ids": []}).json()["mode"] == ""
+    client.put("/api/modes/active", json={"name": "Other"})
+    saved = client.post("/api/sessions", json={"name": "Rig", "selected_ids": ["DL-001"]}).json()
+    assert saved["mode"] == "Other"
+    assert client.get("/api/sessions/Rig").json()["mode"] == "Other"
+
+
+def test_settings_modes_dir(tmp_path: Path) -> None:
+    """Settings show and change the modes folder; a missing folder is refused; '' unsets it."""
+    client = _client(tmp_path, "")
+    modes = str(tmp_path / "share" / "modes")
+    assert client.get("/api/settings").json()["modes_dir"] == modes
+    assert client.put("/api/settings", json={"modes_dir": str(tmp_path / "nope")}).status_code == 400
+    assert client.put("/api/settings", json={"modes_dir": ""}).json()["modes_dir"] == ""
+    assert client.put("/api/settings", json={"modes_dir": modes}).json()["modes_dir"] == modes

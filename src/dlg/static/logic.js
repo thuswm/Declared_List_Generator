@@ -399,3 +399,31 @@ export function layoutScaleText(layout) {
   }
   return parts.join(' · ');
 }
+
+/**
+ * Turn the editor's options text into an option list: one per line, stripped, no empties or repeats.
+ * @param {string} text Text of the options box.
+ * @returns {string[]} The options, in order.
+ */
+export function parseOptions(text) {
+  const options = [];
+  for (const line of text.split(/\r?\n/)) {
+    const option = line.trim();
+    if (option && !options.includes(option)) options.push(option);
+  }
+  return options;
+}
+
+/**
+ * Notice for a loaded session that was saved with a different mode than the one in use.
+ * @param {string|null|undefined} sessionMode Mode recorded in the session ('' = none; null = not recorded,
+ *   i.e. saved before DLG 0.9.0).
+ * @param {string} activeMode Mode in use ('' = none).
+ * @returns {string} The notice, or '' when the modes agree or the session does not say.
+ */
+export function modeNotice(sessionMode, activeMode) {
+  if (sessionMode === null || sessionMode === undefined || sessionMode === activeMode) return '';
+  const saved = sessionMode ? `with mode "${sessionMode}"` : 'without a mode';
+  const now = activeMode ? `mode "${activeMode}" is in use` : 'no mode is in use';
+  return `It was saved ${saved}, but ${now}: check the database and the values.`;
+}

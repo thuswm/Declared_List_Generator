@@ -127,7 +127,7 @@ def test_v2_fields_roundtrip(tmp_path: Path) -> None:
         user_values={"1": {"Serial number": "SN-1"}},
     ))
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["schema_version"] == SESSION_SCHEMA_VERSION == 2
+    assert raw["schema_version"] == SESSION_SCHEMA_VERSION == 3
     loaded = store.load("A")
     assert loaded.configuration_name == "Rig 7, build B"
     assert loaded.user_values == {"1": {"Serial number": "SN-1"}}
@@ -148,21 +148,21 @@ def test_v1_file_is_migrated(tmp_path: Path) -> None:
     (tmp_path / "Legacy.json").write_text(json.dumps(V1_FILE), encoding="utf-8")
     store = SessionStore(tmp_path)
     s = store.load("Legacy")
-    assert s.schema_version == 2
-    assert s.configuration_name == "" and s.user_values == {}
+    assert s.schema_version == 3
+    assert s.configuration_name == "" and s.user_values == {} and s.mode is None
     assert s.selected_ids == ["DL-001", "DL-003"]
     assert json.loads((tmp_path / "Legacy.json").read_text())["schema_version"] == 1  # untouched until saved
     s.configuration_name = "Now named"
     store.save(s)
     raw = json.loads((tmp_path / "Legacy.json").read_text())
-    assert raw["schema_version"] == 2 and raw["configuration_name"] == "Now named"
+    assert raw["schema_version"] == 3 and raw["configuration_name"] == "Now named"
     assert raw["created"].startswith("2026-11-17T18:34:41")
 
 
 def test_migrate_does_not_modify_input() -> None:
     """``migrate`` returns a new dict; a missing version counts as v1."""
     data = {"name": "x"}
-    assert migrate(data)["schema_version"] == 2
+    assert migrate(data)["schema_version"] == 3
     assert data == {"name": "x"}
 
 

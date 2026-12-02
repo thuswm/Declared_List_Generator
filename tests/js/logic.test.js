@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
+  modeNotice, parseOptions,
 } from '../../src/dlg/static/logic.js';
 
 const row = (id, name, description, category, supplier = '') => (
@@ -281,4 +282,18 @@ test('layoutScaleText: widths with scale factor and font sizes, parts left out w
   assert.equal(layoutScaleText({ excel_width_cm: null, word_width_cm: 24.7, word_font_size: 10.5 }),
     'Word table 24.7 cm wide · text 10.5 pt');
   assert.equal(layoutScaleText({}), '');
+});
+
+test('parseOptions: one per line, stripped, no empties or repeats', () => {
+  assert.deepEqual(parseOptions(' Ann \r\n\nBob\nAnn\n  '), ['Ann', 'Bob']);
+  assert.deepEqual(parseOptions(''), []);
+});
+
+test('modeNotice: only when the session says another mode', () => {
+  assert.equal(modeNotice(null, 'Rig'), '');
+  assert.equal(modeNotice(undefined, ''), '');
+  assert.equal(modeNotice('Rig', 'Rig'), '');
+  assert.equal(modeNotice('', ''), '');
+  assert.equal(modeNotice('Rig', ''), 'It was saved with mode "Rig", but no mode is in use: check the database and the values.');
+  assert.equal(modeNotice('', 'Lab'), 'It was saved without a mode, but mode "Lab" is in use: check the database and the values.');
 });

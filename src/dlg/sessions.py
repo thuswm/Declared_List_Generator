@@ -78,7 +78,10 @@ def migrate(data: dict[str, Any]) -> dict[str, Any]:
     version = data.get("schema_version", 1)
     if isinstance(version, int) and version < 2:
         # v1 -> v2: new fields configuration_name and user_values; model defaults fill them.
-        data["schema_version"] = 2
+        data["schema_version"] = version = 2
+    if isinstance(version, int) and version < 3:
+        # v2 -> v3: new field mode; None (its default) says "not recorded", unlike '' (no mode).
+        data["schema_version"] = 3
     return data
 
 

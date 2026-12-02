@@ -7,7 +7,7 @@ the per-user :class:`dlg.config.Config` (see ``dlg/config.py``).
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -31,7 +31,10 @@ from dlg.filebrowser import BrowseError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
-from dlg.modes import effective_settings
+from dlg.modes import (
+    PATH_FIELDS, TEXT_FIELDS, ModeError, apply_mode, effective_settings, list_modes, load_mode, mode_path,
+    parse_mode, save_mode,
+)
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
 from dlg.sessions import WINDOWS_RESERVED_NAMES, SessionError, SessionNotFoundError, SessionStore
@@ -97,6 +100,7 @@ class SettingsResponse(BaseModel):
         empty_input_text: Text for empty input cells (e.g. ``TBD``).
         max_database_age_days: Warn when the item database is older than
             this many days (0 = off).
+        modes_dir: Folder holding the mode files ('' if not set).
         config_file: Configuration file the settings are saved to ('' if none).
     """
 
@@ -112,6 +116,7 @@ class SettingsResponse(BaseModel):
     mark_empty_inputs: bool
     empty_input_text: str
     max_database_age_days: int
+    modes_dir: str = ""
     config_file: str
 
 
@@ -135,6 +140,7 @@ class SettingsUpdate(BaseModel):
         mark_empty_inputs: Write ``empty_input_text`` into empty input cells.
         empty_input_text: New text for empty input cells (non-empty).
         max_database_age_days: New database age limit in days (0 = off).
+        modes_dir: New modes folder (existing folder, or '' to unset it).
     """
 
     items_file: str | None = None
@@ -149,6 +155,93 @@ class SettingsUpdate(BaseModel):
     mark_empty_inputs: bool | None = None
     empty_input_text: str | None = None
     max_database_age_days: int | None = None
+    modes_dir: str | None = None
+
+
+class ModeInfo(BaseModel):
+    """A mode file in the modes folder.
+
+    Attributes:
+        name: Mode name (file name without ``.json``).
+        description: Its description.
+        error: Why it cannot be used ('' if it can).
+    """
+
+    name: str
+    description: str = ""
+    error: str = ""
+
+
+class ModesResponse(BaseModel):
+    """Response of ``GET /api/modes`` and ``PUT /api/modes/active``.
+
+    Attributes:
+        modes_dir: The modes folder ('' if not set: modes are not used).
+        selected: Mode selected in the settings ('' = none).
+        active: Mode in use ('' if none, or the selected one cannot be used).
+        warning: Why the selected mode is not used ('' if it is).
+        modes: The mode files, by name.
+        overrides: Settings the active mode replaces (``Config`` field names).
+        sessions_dir: "My sessions" folder in use (the mode's or the personal one).
+        global_sessions_dir: Shared library folder in use ('' if none).
+    """
+
+    modes_dir: str
+    selected: str
+    active: str
+    warning: str = ""
+    modes: list[ModeInfo]
+    overrides: list[str] = Field(default_factory=list)
+    sessions_dir: str
+    global_sessions_dir: str = ""
+
+
+class ActiveModeRequest(BaseModel):
+    """Body of ``PUT /api/modes/active``.
+
+    Attributes:
+        name: Mode to use ('' = no mode: the personal settings alone).
+    """
+
+    name: str = Field(default="", max_length=200)
+
+
+class ModeFile(BaseModel):
+    """A mode's contents for the editor (``GET``/``PUT /api/modes/file``).
+
+    Attributes:
+        name: Mode name (file name without ``.json``).
+        mode: The fields as in the file (see :class:`dlg.modes.Mode`); paths as written.
+        overwrite: On ``PUT``: replace an existing mode of that name (otherwise 409).
+        path: The file (responses only).
+    """
+
+    name: str = Field(max_length=200)
+    mode: dict[str, Any]
+    overwrite: bool = False
+    path: str = ""
+
+
+class ModeColumnsRequest(BaseModel):
+    """Body of ``POST /api/modes/columns``.
+
+    Attributes:
+        mode: The mode as edited (not saved yet).
+    """
+
+    mode: dict[str, Any]
+
+
+class ModeColumnsResponse(BaseModel):
+    """The input columns a mode's database and layout give (``POST /api/modes/columns``).
+
+    Attributes:
+        input_columns: Names of the input (``*``) columns, Word table order first.
+        source: Item database and layout they come from, for the editor.
+    """
+
+    input_columns: list[str]
+    source: str
 
 
 class InfoResponse(BaseModel):
@@ -668,15 +761,22 @@ def create_app(
         """
         return effective_settings(cfg).config
 
-    def source() -> ExcelItemSource:
-        """Return the item source for the *current* settings (they can change at runtime)."""
-        now = current()
+    def source(now: Config | None = None) -> ExcelItemSource:
+        """Return the item source for the *current* settings (they can change at runtime).
+
+        Args:
+            now: Settings to use instead (e.g. a mode being edited).
+        """
+        now = now or current()
         # The layout sheet never holds the data when it lives in the database workbook.
         skip = now.table_layout_sheet if now.table_layout_file is None else None
         return ExcelItemSource(now.items_file, id_column=now.id_column, skip_sheet=skip)
 
-    def load_data() -> tuple[ItemTable, TableLayout | None]:
+    def load_data(now: Config | None = None) -> tuple[ItemTable, TableLayout | None]:
         """Read the item database and the Word table layout (fresh each call).
+
+        Args:
+            now: Settings to use instead of the current ones (e.g. a mode being edited).
 
         Returns:
             The table (with the layout's columns merged in) and the layout,
@@ -685,9 +785,9 @@ def create_app(
         Raises:
             HTTPException: 500 if the database or the layout sheet cannot be used.
         """
-        now = current()
+        now = now or current()
         try:
-            table = source().load()
+            table = source(now).load()
             if now.table_layout_file is None:
                 layout = load_layout(now.items_file, now.table_layout_sheet, required=False)
             else:
@@ -834,6 +934,7 @@ def create_app(
             source=source().name,
             selected_ids=req.selected_ids,
             user_values=req.user_values,
+            mode=effective_settings(cfg).mode_name,
         )
         try:
             path = target.save(session)
@@ -1149,6 +1250,7 @@ def create_app(
             mark_empty_inputs=cfg.mark_empty_inputs,
             empty_input_text=cfg.empty_input_text,
             max_database_age_days=cfg.max_database_age_days,
+            modes_dir=str(cfg.modes_dir) if cfg.modes_dir else "",
             config_file=str(config_path) if config_path else "",
         )
 
@@ -1242,13 +1344,21 @@ def create_app(
             table_layout_sheet = req.table_layout_sheet.strip()
             if not table_layout_sheet:
                 raise HTTPException(status_code=400, detail="Layout sheet: enter the name of the sheet.")
+        modes_dir = cfg.modes_dir
+        if req.modes_dir is not None and req.modes_dir.strip() != (str(cfg.modes_dir) if cfg.modes_dir else ""):
+            if not req.modes_dir.strip():
+                modes_dir = None  # no modes: the selected one (if any) then gives a warning
+            else:
+                modes_dir = _checked_path(req.modes_dir, "Modes folder")
+                if not modes_dir.is_dir():
+                    raise HTTPException(status_code=400, detail=f"Modes folder not found: {modes_dir}")
         names = ("items_file", "id_column", "template_file", "output_dir", "sessions_dir", "global_sessions_dir",
                  "table_layout_file", "table_layout_sheet", "table_font_size", "mark_empty_inputs",
-                 "empty_input_text", "max_database_age_days")
+                 "empty_input_text", "max_database_age_days", "modes_dir")
         old = {n: getattr(cfg, n) for n in names}
         new = (items_file, id_column, template_file, output_dir, sessions_dir, global_sessions_dir,
                table_layout_file, table_layout_sheet, table_font_size, mark_empty_inputs, empty_input_text,
-               max_database_age_days)
+               max_database_age_days, modes_dir)
         for n, value in zip(names, new):
             setattr(cfg, n, value)
         if config_path is not None:
@@ -1259,6 +1369,112 @@ def create_app(
                     setattr(cfg, n, value)
                 raise HTTPException(status_code=500, detail=str(exc)) from exc
         return current_settings()
+
+    def modes_state() -> ModesResponse:
+        """Describe the modes folder, the selected and the active mode, and what the mode replaces."""
+        settings = effective_settings(cfg)
+        now, mode = settings.config, settings.mode
+        overrides: list[str] = []
+        if mode is not None:
+            overrides = [n for n in (*TEXT_FIELDS, *PATH_FIELDS) if getattr(mode, n)]
+            if mode.items_file and "table_layout_file" not in overrides:
+                overrides.append("table_layout_file")  # the mode's database brings its own layout sheet
+        return ModesResponse(
+            modes_dir=str(cfg.modes_dir) if cfg.modes_dir else "", selected=cfg.active_mode,
+            active=settings.mode_name, warning=settings.warning,
+            modes=[ModeInfo(name=e.name, description=e.description, error=e.error) for e in list_modes(cfg.modes_dir)],
+            overrides=overrides, sessions_dir=str(now.sessions_dir),
+            global_sessions_dir=str(now.global_sessions_dir) if now.global_sessions_dir else "",
+        )
+
+    def modes_folder() -> Path:
+        """Return the modes folder (400 if none is set)."""
+        if cfg.modes_dir is None:
+            raise HTTPException(status_code=400, detail="Set the modes folder in Settings first.")
+        return cfg.modes_dir
+
+    def mode_file(name: str) -> Path:
+        """Return a mode's file in the modes folder (400 for a name that cannot be a file name)."""
+        try:
+            return mode_path(modes_folder(), name)
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/modes", response_model=ModesResponse, dependencies=[Depends(require_local)])
+    def get_modes() -> ModesResponse:
+        """List the modes and tell which one is in use (local only, like the settings)."""
+        return modes_state()
+
+    @app.put("/api/modes/active", response_model=ModesResponse, dependencies=[Depends(require_local)])
+    def set_active_mode(req: ActiveModeRequest) -> ModesResponse:
+        """Switch to another mode, or to none; saved in the settings.
+
+        A mode that cannot be read is refused (400), so switching never ends
+        in a mode that silently falls back to the personal settings.
+        """
+        name = req.name.strip()
+        if name:
+            try:
+                load_mode(mode_file(name))
+            except ModeError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        old = cfg.active_mode
+        cfg.active_mode = name
+        if config_path is not None:
+            try:
+                save_config(cfg, config_path)
+            except ConfigError as exc:
+                cfg.active_mode = old  # keep memory and file in step
+                raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return modes_state()
+
+    @app.get("/api/modes/file", response_model=ModeFile, dependencies=[Depends(require_local)])
+    def get_mode_file(name: str) -> ModeFile:
+        """Return a mode's contents for the editor (paths as written in the file)."""
+        path = mode_file(name)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail=f"Mode '{name.strip()}' not found in {path.parent}.")
+        try:
+            mode = load_mode(path)
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return ModeFile(name=path.stem, mode=mode.model_dump(exclude={"kind", "schema_version"}), path=str(path))
+
+    @app.put("/api/modes/file", response_model=ModeFile, dependencies=[Depends(require_local)])
+    def put_mode_file(req: ModeFile) -> ModeFile:
+        """Save a mode from the editor (409 if the name exists and ``overwrite`` is not set)."""
+        path = mode_file(req.name)
+        try:
+            mode = parse_mode(req.mode, f"Mode '{req.name.strip()}'")
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if path.exists() and not req.overwrite:
+            raise HTTPException(status_code=409, detail=f"A mode named '{path.stem}' already exists.")
+        try:
+            save_mode(mode, path)
+        except ModeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+        return ModeFile(name=path.stem, mode=mode.model_dump(exclude={"kind", "schema_version"}), path=str(path))
+
+    @app.post("/api/modes/columns", response_model=ModeColumnsResponse, dependencies=[Depends(require_local)])
+    def mode_columns(req: ModeColumnsRequest) -> ModeColumnsResponse:
+        """List the input columns of the database and layout a mode (as edited) would use.
+
+        Relative paths are resolved against the modes folder, as for a saved mode.
+        """
+        try:
+            mode = parse_mode(req.mode, "The mode")
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        now = apply_mode(cfg, mode, modes_folder())
+        table, layout = load_data(now)
+        inputs = [c.name for c in table.columns if c.user_input]
+        if layout is not None:
+            # Word table order first: the editor lists them as the document shows them.
+            order = [k for k in layout.column_keys if k in inputs]
+            inputs = order + [name for name in inputs if name not in order]
+        where = now.items_file.name + (f" · {layout.source}" if layout else " · automatic table")
+        return ModeColumnsResponse(input_columns=inputs, source=where)
 
     @app.get("/api/headers", response_model=HeadersResponse, dependencies=[Depends(require_local)])
     def headers(items_file: str, layout_file: str = "", layout_sheet: str = "") -> HeadersResponse:

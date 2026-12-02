@@ -102,7 +102,7 @@ class InputSpec(BaseModel):
         """A strict list's default must be one of its options."""
         self.default = self.default.strip()
         if self.only_options and not self.options:
-            raise ValueError("'only_options' needs at least one option")
+            raise ValueError("'Only these' (only_options) needs at least one option")
         if self.only_options and self.default and self.default not in self.options:
             raise ValueError(f"the default '{self.default}' is not one of the options")
         return self
@@ -261,11 +261,30 @@ def load_mode(path: Path) -> Mode:
     version = data.get("schema_version", MODE_SCHEMA_VERSION)
     if isinstance(version, int) and version > MODE_SCHEMA_VERSION:
         raise ModeError(f"Mode file {path.name} was made by a newer DLG (format {version}); update DLG.")
+    return parse_mode(data, f"Mode file {path.name}")
+
+
+def parse_mode(data: object, label: str) -> Mode:
+    """Validate a mode's contents (from a file or the GUI's editor).
+
+    Args:
+        data: The parsed JSON object.
+        label: What it is, for the message (e.g. ``Mode file Rig.json``).
+
+    Returns:
+        The mode.
+
+    Raises:
+        ModeError: Naming every invalid field.
+    """
     try:
         return Mode.model_validate(data)
     except ValidationError as exc:
-        problems = "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'file'}: {e['msg']}" for e in exc.errors())
-        raise ModeError(f"Mode file {path.name} is invalid: {problems}") from exc
+        problems = "; ".join(
+            # Pydantic prefixes model-level errors with "Value error, "; the rest of its text is plain.
+            f"{'.'.join(str(p) for p in e['loc']) or 'mode'}: {e['msg'].removeprefix('Value error, ')}"
+            for e in exc.errors())
+        raise ModeError(f"{label} is invalid: {problems}") from exc
 
 
 def save_mode(mode: Mode, path: Path) -> None:

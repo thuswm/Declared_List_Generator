@@ -8,7 +8,7 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues,
+  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -39,6 +39,8 @@ const state = {
   // Declared list document being worked on ({path, file_name, word, exported, version}); null when none.
   // With word: true it is a document open in MS Word, and path is Word's location (path or URL).
   document: null,
+  // Modes folder, selected and active mode, what the mode replaces, library folders in use (GET /api/modes).
+  modes: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -77,6 +79,12 @@ const el = {
   libraryDelete: $('library-delete'), libraryClose: $('library-close'), libraryLoad: $('library-load'),
   wordOpenBtn: $('word-open-btn'), wordDialog: $('word-dialog'), wordRows: $('word-rows'), wordEmpty: $('word-empty'),
   wordError: $('word-error'), wordRefresh: $('word-refresh'), wordCancel: $('word-cancel'), wordOpen: $('word-open'),
+  modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
+  modesDir: $('modes-dir'), modesBrowse: $('modes-browse'),
+  modeDialog: $('mode-dialog'), modePick: $('mode-pick'), modeFile: $('mode-file'), modeFolder: $('mode-folder'),
+  modeFields: $('mode-fields'), modeColumnsBtn: $('mode-columns-btn'), modeColumnsNote: $('mode-columns-note'),
+  modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
+  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'),
 };
 
 /**
@@ -529,11 +537,13 @@ function applySession(session, kind, path) {
   renderRows();
   const from = kind === 'user' ? '' : ` from ${LIBRARY_NAMES[kind]}`;
   const saveNote = kind === 'user' ? '' : ' Saving stores it in My sessions.';
+  const notice = modeNotice(session.mode, state.modes?.active || '');
   if (unknown.length) {
     showStatus(`Loaded "${session.name}"${from}, but ${unknown.length} item(s) are no longer in the database `
-      + `and were skipped: ${unknown.join(', ')}.${saveNote}`, 'warn');
+      + `and were skipped: ${unknown.join(', ')}.${saveNote}${notice ? ` ${notice}` : ''}`, 'warn');
   } else {
-    showStatus(`Loaded "${session.name}"${from} (${known.length} item${known.length === 1 ? '' : 's'}).${saveNote}`);
+    const n = `${known.length} item${known.length === 1 ? '' : 's'}`;
+    showStatus(`Loaded "${session.name}"${from} (${n}).${saveNote}${notice ? ` ${notice}` : ''}`, notice ? 'warn' : 'ok');
   }
 }
 
@@ -1043,6 +1053,12 @@ async function deleteFromLibrary() {
 /** Pick another folder for the shown library (saved in the settings for My sessions / shared library). */
 function changeLibraryFolder() {
   const kind = library.kind;
+  const field = kind === 'user' ? 'sessions_dir' : 'global_sessions_dir';
+  if (kind !== 'other' && state.modes?.overrides.includes(field)) {
+    el.libraryError.textContent = `Mode "${state.modes.active}" sets this folder; change it in Edit modes….`;
+    el.libraryError.hidden = false;
+    return;
+  }
   openBrowse({
     title: kind === 'user' ? 'Choose the folder for My sessions'
       : kind === 'global' ? 'Choose the shared library folder' : 'Choose a folder with session files',
@@ -1055,8 +1071,8 @@ function changeLibraryFolder() {
         try {
           const cfg = await sendJson('/api/settings', 'PUT',
             kind === 'user' ? { sessions_dir: folder } : { global_sessions_dir: folder });
-          state.libraryDirs = { user: cfg.sessions_dir, global: cfg.global_sessions_dir };
           state.savedSettings = cfg;
+          await loadModes(); // the library folders in use
           if (kind === 'user') await refreshSessions();
           showStatus(`${kind === 'user' ? 'My sessions' : 'Shared library'} folder set to ${folder}.`);
         } catch (err) {
@@ -1258,7 +1274,9 @@ function showSettings(cfg) {
   el.emptyText.value = cfg.empty_input_text;
   el.dbAgeDays.value = cfg.max_database_age_days ? String(cfg.max_database_age_days) : '';
   el.outputDir.value = cfg.output_dir;
-  state.libraryDirs = { user: cfg.sessions_dir, global: cfg.global_sessions_dir };
+  el.modesDir.value = cfg.modes_dir;
+  // The folders in use come from GET /api/modes (a mode may set them); these are only a first guess.
+  if (!state.modes) state.libraryDirs = { user: cfg.sessions_dir, global: cfg.global_sessions_dir };
   state.savedSettings = cfg;
   // Everything that changes the columns: a change reloads the items.
   // The age limit is included so a changed limit reloads the items and updates the age banner.
@@ -1387,8 +1405,10 @@ async function saveSettings() {
       empty_input_text: el.emptyText.value.trim() || 'TBD',
       max_database_age_days: ageDays,
       output_dir: el.outputDir.value.trim(),
+      modes_dir: el.modesDir.value.trim(),
     });
     showSettings(cfg);
+    await loadModes(); // the modes folder may have changed
     if (state.savedDatabase === before && state.items.length) {
       showStatus('Settings saved.');
       return;
@@ -1416,6 +1436,290 @@ async function saveSettings() {
   } finally {
     el.settingsSave.disabled = false;
   }
+}
+
+// ---- Modes ---------------------------------------------------------------
+
+/** Fields of a mode file, in editor order: [key, label, kind]; kind is 'text', 'folder' or a file extension. */
+const MODE_FIELDS = [
+  ['description', 'Description', 'text'],
+  ['items_file', 'Item database', '.xlsx'],
+  ['id_column', 'ID column', 'text'],
+  ['template_file', 'Word template', '.docx'],
+  ['table_layout_file', 'Table layout', '.xlsx'],
+  ['table_layout_sheet', 'Layout sheet', 'text'],
+  ['sessions_dir', 'My sessions', 'folder'],
+  ['global_sessions_dir', 'Shared library', 'folder'],
+];
+
+/** Fetch the modes state and show it (header picker, Settings note, library folders). */
+async function loadModes() {
+  try {
+    state.modes = await api('/api/modes');
+  } catch {
+    state.modes = null; // e.g. a request from another computer: modes are local-only, like the settings
+  }
+  renderModes();
+}
+
+/** Show the modes state: the header picker, the Settings note and the session library folders. */
+function renderModes() {
+  const modes = state.modes;
+  el.modeBox.hidden = !modes || !modes.modes_dir;
+  if (!modes) return;
+  state.libraryDirs = { user: modes.sessions_dir, global: modes.global_sessions_dir };
+  const options = [new Option('No mode', '')];
+  for (const mode of modes.modes) {
+    const option = new Option(mode.error ? `${mode.name} (cannot be used)` : mode.name, mode.name);
+    option.title = mode.error || mode.description;
+    option.disabled = Boolean(mode.error) && mode.name !== modes.selected;
+    options.push(option);
+  }
+  if (modes.selected && !modes.modes.some((m) => m.name === modes.selected)) {
+    options.push(new Option(`${modes.selected} (missing)`, modes.selected)); // selected, but its file is gone
+  }
+  el.modeSelect.replaceChildren(...options);
+  el.modeSelect.value = modes.selected;
+  const active = modes.modes.find((m) => m.name === modes.active);
+  el.modeSelect.title = modes.warning || active?.description || 'The shared setup in use: database, template, layout, input options';
+  el.modeSelect.classList.toggle('invalid', Boolean(modes.warning));
+  if (modes.active) {
+    const labels = MODE_FIELDS.filter(([key]) => modes.overrides.includes(key)).map(([, label]) => label.toLowerCase());
+    el.modeNote.textContent = `Mode "${modes.active}" is in use${labels.length ? ` and sets: ${labels.join(', ')}` : ''}. `
+      + 'The values below are your own: they apply where the mode leaves a field empty, and with No mode.';
+  } else {
+    el.modeNote.textContent = modes.warning;
+  }
+  el.modeNote.hidden = !el.modeNote.textContent;
+}
+
+/** Switch to the mode chosen in the header; reload the items and sessions it brings. */
+async function switchMode() {
+  const name = el.modeSelect.value;
+  try {
+    state.modes = await sendJson('/api/modes/active', 'PUT', { name });
+  } catch (err) {
+    renderModes(); // back to the mode still in use
+    showStatus(err.message, 'error');
+    return;
+  }
+  renderModes();
+  await reloadForMode(name ? `Mode "${name}"` : 'No mode');
+}
+
+/**
+ * Reload items and sessions after the mode (or the active mode's file) changed.
+ * @param {string} what Start of the status message, e.g. 'Mode "Rig"'.
+ */
+async function reloadForMode(what) {
+  try {
+    const dropped = await loadItems();
+    await refreshSessions();
+    const n = `${state.items.length} item${state.items.length === 1 ? '' : 's'}`;
+    if (dropped.length) {
+      showStatus(`${what}: loaded ${n}. ${dropped.length} selected item(s) are not in this database `
+        + `and were deselected: ${dropped.join(', ')}`, 'warn');
+    } else {
+      const warning = layoutWarningText(state.layoutWarnings);
+      showStatus(`${what}: loaded ${n}.${warning ? ` ${warning}` : ''}`, warning ? 'warn' : 'ok');
+    }
+  } catch (err) {
+    state.items = [];
+    state.columns = [];
+    renderHeader();
+    renderRows();
+    showStatus(`${what}: the items cannot be loaded: ${err.message}`, 'error');
+  }
+}
+
+/** The mode editor's state: the mode's name ('' = new, not saved yet) and its last input specs. */
+const modeEditor = { name: '', inputs: {}, columns: [] };
+
+/** Build the editor's field rows once (labels, inputs, Browse buttons). */
+function buildModeFields() {
+  for (const [key, label, kind] of MODE_FIELDS) {
+    const row = make('div', '', 'row');
+    const id = `mode-f-${key}`;
+    const lab = make('label', label);
+    lab.htmlFor = id;
+    const input = make('input', '', kind === 'text' ? '' : 'wide path');
+    input.id = id;
+    input.type = 'text';
+    input.spellcheck = false;
+    input.dataset.key = key;
+    input.placeholder = key === 'description' ? 'What this mode is for' : 'Empty: your own setting';
+    if (key === 'description') input.classList.add('wide');
+    row.append(lab, input);
+    if (kind !== 'text') {
+      const btn = make('button', 'Browse…');
+      btn.type = 'button';
+      btn.addEventListener('click', () => openBrowse({
+        title: `Choose: ${label}`, files: kind !== 'folder', ext: kind === 'folder' ? '.xlsx' : kind,
+        start: input.value.trim() || state.modes?.modes_dir || '',
+        onChoose: (path) => { input.value = path; },
+      }));
+      row.append(btn);
+    }
+    el.modeFields.append(row);
+  }
+}
+
+/** Open the mode editor on the mode in use (or a new one). */
+async function openModeEditor() {
+  if (!state.modes?.modes_dir) {
+    showStatus('Set the modes folder in Settings first.', 'error');
+    return;
+  }
+  el.modeFolder.textContent = state.modes.modes_dir;
+  el.modeDialog.showModal();
+  await editMode(state.modes.active || state.modes.selected || '');
+}
+
+/**
+ * Show a mode in the editor.
+ * @param {string} name Mode to edit; '' for a new one.
+ */
+async function editMode(name) {
+  el.modeError.hidden = true;
+  let mode = {};
+  if (name) {
+    try {
+      mode = (await api(`/api/modes/file?${new URLSearchParams({ name })}`)).mode;
+    } catch (err) {
+      el.modeError.textContent = err.message;
+      el.modeError.hidden = false;
+      name = '';
+    }
+  }
+  modeEditor.name = name;
+  modeEditor.inputs = mode.inputs || {};
+  modeEditor.columns = [];
+  const options = [new Option('New mode', '')];
+  for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
+  el.modePick.replaceChildren(...options);
+  el.modePick.value = name;
+  el.modeFile.textContent = name ? `${name}.json` : 'not saved yet';
+  for (const input of el.modeFields.querySelectorAll('input')) input.value = mode[input.dataset.key] || '';
+  el.modeColumnsNote.textContent = '';
+  renderModeInputs();
+  if (name) readModeColumns(); // fill in the columns the mode's layout has
+}
+
+/** Collect the mode from the editor's fields and input rows. */
+function collectMode() {
+  const mode = {};
+  for (const input of el.modeFields.querySelectorAll('input')) mode[input.dataset.key] = input.value.trim();
+  mode.inputs = {};
+  for (const tr of el.modeInputs.children) {
+    const options = parseOptions(tr.querySelector('textarea').value);
+    const only = tr.querySelector('input[type="checkbox"]').checked;
+    const value = tr.querySelector('input[type="text"]').value.trim();
+    // Rows without any setting are left out, so the file lists only what the mode really sets.
+    if (options.length || only || value) mode.inputs[tr.dataset.column] = { options, only_options: only, default: value };
+  }
+  return mode;
+}
+
+/** Draw the input-column rows: the layout's input columns, then columns the mode lists but the layout lacks. */
+function renderModeInputs() {
+  const names = [...modeEditor.columns, ...Object.keys(modeEditor.inputs).filter((n) => !modeEditor.columns.includes(n))];
+  const rows = names.map((name) => {
+    const spec = modeEditor.inputs[name] || { options: [], only_options: false, default: '' };
+    const tr = make('tr');
+    tr.dataset.column = name;
+    const nameCell = make('td', name);
+    if (modeEditor.columns.length && !modeEditor.columns.includes(name)) {
+      nameCell.append(make('span', ' (not in the layout)', 'mode-gone'));
+    }
+    const options = make('textarea');
+    options.rows = Math.min(Math.max(spec.options.length, 2), 6);
+    options.value = spec.options.join('\n');
+    options.setAttribute('aria-label', `Options for ${name}`);
+    const only = make('input');
+    only.type = 'checkbox';
+    only.checked = spec.only_options;
+    only.setAttribute('aria-label', `Only these values for ${name}`);
+    const value = make('input');
+    value.type = 'text';
+    value.value = spec.default;
+    value.setAttribute('aria-label', `Default for ${name}`);
+    const cells = [nameCell, make('td'), make('td'), make('td')];
+    cells[1].append(options);
+    cells[2].append(only);
+    cells[3].append(value);
+    tr.append(...cells);
+    return tr;
+  });
+  el.modeInputs.replaceChildren(...rows);
+  el.modeInputsEmpty.hidden = rows.length > 0;
+}
+
+/** Ask the server which input columns the mode (as edited) has, and add rows for them. */
+async function readModeColumns() {
+  const mode = collectMode();
+  modeEditor.inputs = mode.inputs; // keep what was typed
+  el.modeColumnsNote.textContent = 'Reading…';
+  try {
+    const result = await sendJson('/api/modes/columns', 'POST', { mode });
+    modeEditor.columns = result.input_columns;
+    el.modeColumnsNote.textContent = `From ${result.source}`;
+  } catch (err) {
+    el.modeColumnsNote.textContent = `Cannot read the input columns: ${err.message}`;
+    return;
+  }
+  renderModeInputs();
+}
+
+/**
+ * Save the mode in the editor.
+ * @param {boolean} asNew Ask for a (new) name, as for a new mode.
+ */
+async function saveMode(asNew) {
+  el.modeError.hidden = true;
+  let name = modeEditor.name;
+  if (asNew || !name) {
+    name = (window.prompt('Name of the mode (it becomes the file name):', name) || '').trim();
+    if (!name) return;
+  }
+  const body = { name, mode: collectMode(), overwrite: name === modeEditor.name };
+  let saved;
+  try {
+    try {
+      saved = await sendJson('/api/modes/file', 'PUT', body);
+    } catch (err) {
+      if (err.status !== 409 || !window.confirm(`${err.message}\n\nReplace it?`)) throw err;
+      saved = await sendJson('/api/modes/file', 'PUT', { ...body, overwrite: true });
+    }
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return;
+  }
+  modeEditor.name = saved.name;
+  modeEditor.inputs = saved.mode.inputs;
+  await loadModes();
+  const options = [new Option('New mode', '')];
+  for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
+  el.modePick.replaceChildren(...options);
+  el.modePick.value = saved.name;
+  el.modeFile.textContent = `${saved.name}.json`;
+  if (saved.name === state.modes.active) {
+    await reloadForMode(`Saved mode "${saved.name}" (in use)`);
+  } else {
+    showStatus(`Saved mode "${saved.name}". Choose it under Mode to use it.`);
+  }
+}
+
+/** Wire up the mode picker and editor. */
+function bindModeEvents() {
+  buildModeFields();
+  el.modeSelect.addEventListener('change', switchMode);
+  el.modeEditBtn.addEventListener('click', openModeEditor);
+  el.modePick.addEventListener('change', () => editMode(el.modePick.value));
+  el.modeColumnsBtn.addEventListener('click', readModeColumns);
+  el.modeSave.addEventListener('click', () => saveMode(false));
+  el.modeSaveAs.addEventListener('click', () => saveMode(true));
+  el.modeClose.addEventListener('click', () => el.modeDialog.close());
 }
 
 // ---- Browse dialog -------------------------------------------------------
@@ -1537,6 +1841,10 @@ function bindSettingsEvents() {
     title: 'Choose the Word template (.docx)', files: true, ext: '.docx', start: el.templateFile.value.trim(),
     onChoose: (p) => { el.templateFile.value = p; el.settingsSave.focus(); },
   }));
+  el.modesBrowse.addEventListener('click', () => openBrowse({
+    title: 'Choose the modes folder', files: false, start: el.modesDir.value.trim() || el.outputDir.value.trim(),
+    onChoose: (p) => { el.modesDir.value = p; el.settingsSave.focus(); },
+  }));
   el.outputBrowse.addEventListener('click', () => openBrowse({
     title: 'Choose the output folder', files: false, start: el.outputDir.value.trim(),
     onChoose: (p) => { el.outputDir.value = p; el.settingsSave.focus(); },
@@ -1596,6 +1904,7 @@ function bindEvents() {
   bindFilterEvents();
   bindSettingsEvents();
   bindLibraryEvents();
+  bindModeEvents();
   el.layoutBtn.addEventListener('click', openLayoutCheck);
   el.layoutClose.addEventListener('click', () => el.layoutDialog.close());
   el.rows.addEventListener('change', (e) => {
@@ -1715,9 +2024,11 @@ async function init() {
   showInfo(); // not awaited: the header text is cosmetic
   // Settings first and independently: if the database path is wrong, they are how to fix it.
   await loadSettings();
+  await loadModes(); // before the items: the mode decides the database
   try {
     await loadItems();
-    if (state.layoutWarnings.length) showStatus(layoutWarningText(state.layoutWarnings), 'warn');
+    if (state.modes?.warning) showStatus(state.modes.warning, 'warn');
+    else if (state.layoutWarnings.length) showStatus(layoutWarningText(state.layoutWarnings), 'warn');
   } catch (err) {
     showStatus(`${err.message} – check the item database in Settings.`, 'error');
     el.settings.open = true;

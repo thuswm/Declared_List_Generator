@@ -107,6 +107,8 @@ To open it for editing: `xdg-open ~/.config/dlg/config.toml` (Linux),
 | `mark_empty_inputs` | `false`                                | Write `empty_input_text` into empty cells of input (`*`) columns in Word |
 | `empty_input_text` | `TBD`                                   | Text for those cells (1–100 characters) |
 | `max_database_age_days` | `3`                                | Warn when the item database file is older than this many days; 0 = off |
+| `modes_dir`     | empty                                      | Folder with shared mode files (see *Modes*); empty = no modes |
+| `active_mode`   | empty                                      | Mode in use (its name); empty = your own settings alone |
 | `host`, `port`  | `127.0.0.1`, `8000`                        | Where the server listens                 |
 
 Relative paths in the file are resolved against the folder containing it.
@@ -117,6 +119,37 @@ slashes (`"C:/Data/items.xlsx"`) also work.
 `--host` / `--port` on the command line override the file. The old `DLG_*`
 environment variables are no longer used. Settings added by a newer version
 are appended to an existing file with their defaults, so you can see and change them.
+
+### Modes
+
+A **mode** is the shared setup for one kind of declared list, so a team does
+not have to set it up by hand: item database, ID column, Word template, table
+layout file and sheet, session library folders, and for each input (✎)
+column its options and default value (used from 0.9.0 step 4). Each mode is a
+JSON file (`<name>.json`) in the **modes folder** (Settings → *Modes folder*,
+e.g. on a network drive).
+
+- Once a modes folder is set, the page header shows **Mode** with *No mode*
+  and the modes in the folder. Choosing one reloads the items and the session
+  library from its database and folders; the choice is saved in your
+  `config.toml`. The Settings panel then names what the mode sets; the values
+  shown there stay your own and apply where the mode leaves a field empty,
+  and with *No mode*.
+- **Edit modes…** opens the editor: pick a mode or *New mode*, fill in what
+  it should set (empty = each user's own setting), **Read input columns** to
+  list the input columns of its database and layout, and give each one
+  options (one per line), *Only these* (a drop-down) and a default. **Save**,
+  or **Save as…** under a new name. Relative paths count from the modes
+  folder, so the folder can be shared or moved as a whole; *Browse…* gives
+  full paths.
+- A mode that names an item database but no layout file uses the layout
+  sheet of that database (or the automatic table), not your own layout file.
+  Output folder, table font size, *Empty input cells* and the age warning
+  are always your own.
+- A mode file that is missing or broken does not stop DLG: your own settings
+  are used, and a warning says why.
+- Saved sessions record the mode in use. Loading a session saved with
+  another mode (or without one) shows a notice.
 
 ## Using it
 
