@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
-  modeNotice, parseOptions,
+  modeNotice, parseOptions, applyDefaults, offList,
 } from '../../src/dlg/static/logic.js';
 
 const row = (id, name, description, category, supplier = '') => (
@@ -296,4 +296,22 @@ test('modeNotice: only when the session says another mode', () => {
   assert.equal(modeNotice('', ''), '');
   assert.equal(modeNotice('Rig', ''), 'It was saved with mode "Rig", but no mode is in use: check the database and the values.');
   assert.equal(modeNotice('', 'Lab'), 'It was saved without a mode, but mode "Lab" is in use: check the database and the values.');
+});
+
+test('applyDefaults: only empty cells of the given items, only columns with a default', () => {
+  const specs = { Checked: { default: 'Ann' }, Serial: { default: '' } };
+  const before = { A: { Checked: 'Bob' } };
+  const after = applyDefaults(before, ['A', 'B'], specs);
+  assert.deepEqual(after, { A: { Checked: 'Bob' }, B: { Checked: 'Ann' } });
+  assert.deepEqual(before, { A: { Checked: 'Bob' } }); // not modified
+  assert.equal(applyDefaults(before, ['A'], {}), before);
+});
+
+test('offList: only non-empty values outside a strict list', () => {
+  const strict = { options: ['Ann', 'Bob'], only_options: true };
+  assert.equal(offList('Eve', strict), true);
+  assert.equal(offList('Ann', strict), false);
+  assert.equal(offList('', strict), false);
+  assert.equal(offList('Eve', { options: ['Ann'], only_options: false }), false);
+  assert.equal(offList('Eve', undefined), false);
 });

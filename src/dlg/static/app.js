@@ -8,7 +8,7 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions,
+  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -41,6 +41,8 @@ const state = {
   document: null,
   // Modes folder, selected and active mode, what the mode replaces, library folders in use (GET /api/modes).
   modes: null,
+  // The active mode's options per input column ({options, only_options, default}); {} without a mode.
+  inputOptions: {},
 };
 
 const $ = (id) => document.getElementById(id);
@@ -85,6 +87,7 @@ const el = {
   modeFields: $('mode-fields'), modeColumnsBtn: $('mode-columns-btn'), modeColumnsNote: $('mode-columns-note'),
   modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
   modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'),
+  inputLists: $('input-lists'),
 };
 
 /**
@@ -179,43 +182,99 @@ const visible = () => filterItems(mergedItems(), state.filter, state.selected);
 function renderRows() {
   const shown = visible();
   const frag = document.createDocumentFragment();
-  for (const item of shown) {
-    const tr = make('tr');
-    tr.dataset.id = item.id;
-    tr.classList.toggle('selected', state.selected.has(item.id));
-
-    const td = make('td', '', 'check');
-    const cb = make('input');
-    cb.type = 'checkbox';
-    cb.checked = state.selected.has(item.id);
-    cb.setAttribute('aria-label', `Select ${item.id}`);
-    td.append(cb);
-
-    tr.append(td, ...state.columns.map((c) => (c.user_input ? inputCell(item, c.name) : make('td', item.values[c.name] ?? ''))));
-    frag.append(tr);
-  }
+  for (const item of shown) frag.append(buildRow(item));
   el.rows.replaceChildren(frag);
   el.empty.hidden = shown.length > 0;
   updateSummary();
 }
 
 /**
+ * Build one table row.
+ * @param {{id:string,values:Object<string,string>}} item The (merged) item.
+ * @returns {HTMLTableRowElement} The row.
+ */
+function buildRow(item) {
+  const tr = make('tr');
+  tr.dataset.id = item.id;
+  tr.classList.toggle('selected', state.selected.has(item.id));
+  const td = make('td', '', 'check');
+  const cb = make('input');
+  cb.type = 'checkbox';
+  cb.checked = state.selected.has(item.id);
+  cb.setAttribute('aria-label', `Select ${item.id}`);
+  td.append(cb);
+  tr.append(td, ...state.columns.map((c) => (c.user_input ? inputCell(item, c.name) : make('td', item.values[c.name] ?? ''))));
+  return tr;
+}
+
+/**
+ * Rebuild one row in place, e.g. after its selection changed (its input cells change kind).
+ * @param {HTMLTableRowElement} tr The row.
+ * @returns {HTMLTableRowElement} The new row.
+ */
+function rebuildRow(tr) {
+  const item = mergedItems().find((i) => i.id === tr.dataset.id);
+  const fresh = buildRow(item);
+  tr.replaceWith(fresh);
+  return fresh;
+}
+
+/**
  * Build an editable cell for a user-input column. It is read-only while the
- * row is not selected, because only values of selected items are kept.
+ * row is not selected, because only values of selected items are kept. With
+ * the mode's options it is a drop-down (*only these values*) or offers them
+ * as suggestions; a value outside a strict list is kept but marked.
  * @param {{id:string,values:Object<string,string>}} item The (merged) item.
  * @param {string} column Column name.
  * @returns {HTMLTableCellElement} The cell.
  */
 function inputCell(item, column) {
   const td = make('td', '', 'input-cell');
-  const input = make('input', '', 'cell-input');
-  input.type = 'text';
-  input.value = item.values[column] ?? '';
+  const value = item.values[column] ?? '';
+  const spec = state.inputOptions[column];
+  const selected = state.selected.has(item.id);
+  let input;
+  if (selected && spec?.only_options) {
+    input = make('select', '', 'cell-input');
+    const options = [new Option('', ''), ...spec.options.map((o) => new Option(o, o))];
+    if (offList(value, spec)) options.push(new Option(`⚠ ${value} (not in the list)`, value));
+    input.replaceChildren(...options);
+    input.value = value;
+  } else {
+    input = make('input', '', 'cell-input');
+    input.type = 'text';
+    input.value = value;
+    input.readOnly = !selected;
+    if (selected && spec?.options.length) input.setAttribute('list', inputListId(column));
+  }
   input.dataset.column = column;
-  input.readOnly = !state.selected.has(item.id);
   input.setAttribute('aria-label', `${column} for ${item.id}`);
+  if (offList(value, spec)) {
+    td.classList.add('off-list');
+    td.title = `"${value}" is not one of the values the mode allows for ${column}.`;
+  }
   td.append(input);
   return td;
+}
+
+/**
+ * Id of the suggestion list (datalist) of an input column.
+ * @param {string} column Column name.
+ * @returns {string} The element id.
+ */
+function inputListId(column) {
+  return `input-list-${Object.keys(state.inputOptions).indexOf(column)}`;
+}
+
+/** Build the suggestion lists (datalists) for the input columns that have options. */
+function renderInputLists() {
+  const lists = Object.entries(state.inputOptions).map(([column, spec]) => {
+    const list = make('datalist');
+    list.id = inputListId(column);
+    list.append(...spec.options.map((o) => new Option(o)));
+    return list;
+  });
+  el.inputLists.replaceChildren(...lists);
 }
 
 /** Refresh the count, header checkbox and button states (no row rebuild). */
@@ -1909,13 +1968,20 @@ function bindEvents() {
   el.layoutClose.addEventListener('click', () => el.layoutDialog.close());
   el.rows.addEventListener('change', (e) => {
     const tr = e.target.closest('tr');
-    if (!tr || e.target.type !== 'checkbox') return; // text cells are handled by 'input'
-    changeSelection(setMany(state.selected, [tr.dataset.id], e.target.checked));
+    if (!tr) return;
+    if (e.target.tagName === 'SELECT') {
+      // A drop-down's choice (already stored by 'input'): redraw the row, so a "not in the list" mark goes away.
+      rebuildRow(tr).querySelector(`[data-column="${CSS.escape(e.target.dataset.column)}"]`)?.focus();
+      return;
+    }
+    if (e.target.type !== 'checkbox') return; // text cells are handled by 'input'
+    const on = e.target.checked;
+    changeSelection(setMany(state.selected, [tr.dataset.id], on));
+    if (on) state.userValues = applyDefaults(state.userValues, [tr.dataset.id], state.inputOptions);
     // With "selected only" on, an unchecked row should disappear.
     if (state.filter.onlySelected) renderRows();
     else {
-      tr.classList.toggle('selected', e.target.checked);
-      for (const input of tr.querySelectorAll('.cell-input')) input.readOnly = !e.target.checked;
+      rebuildRow(tr); // its input cells become editable (or read-only) and get the defaults
       updateSummary();
     }
   });
@@ -1931,10 +1997,13 @@ function bindEvents() {
     const tr = e.target.closest('tr');
     const cb = tr?.querySelector('input[type="checkbox"]');
     if (!cb || e.target === cb) return;
-    if (e.target.classList.contains('cell-input')) {
+    // closest(): in Firefox a click on a drop-down's <option> targets the option, not the select.
+    const field = e.target.closest('.cell-input');
+    if (field) {
       if (!cb.checked) {
-        cb.click();
-        e.target.focus();
+        const column = field.dataset.column;
+        cb.click(); // rebuilds the row
+        el.rows.querySelector(`tr[data-id="${CSS.escape(tr.dataset.id)}"] [data-column="${CSS.escape(column)}"]`)?.focus();
       }
       return;
     }
@@ -1942,7 +2011,9 @@ function bindEvents() {
   });
   el.selectVisible.addEventListener('change', () => {
     const ids = visible().map((i) => i.id);
+    const added = ids.filter((id) => !state.selected.has(id));
     changeSelection(setMany(state.selected, ids, el.selectVisible.checked));
+    if (el.selectVisible.checked) state.userValues = applyDefaults(state.userValues, added, state.inputOptions);
     renderRows();
   });
   el.search.addEventListener('input', () => { state.filter.search = el.search.value; renderRows(); });
@@ -1993,6 +2064,8 @@ async function loadItems() {
   const { known, unknown } = partitionIds([...state.selected], state.items);
   if (unknown.length) changeSelection(new Set(known));
   state.layoutWarnings = data.warnings || [];
+  state.inputOptions = data.input_options || {};
+  renderInputLists();
   showDatabaseAge(data.database_warning);
   const warn = state.layoutWarnings.length ? '⚠ ' : '';
   const word = data.layout

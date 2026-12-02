@@ -32,7 +32,7 @@ from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
-    PATH_FIELDS, TEXT_FIELDS, ModeError, apply_mode, effective_settings, list_modes, load_mode, mode_path,
+    PATH_FIELDS, TEXT_FIELDS, InputSpec, ModeError, apply_mode, effective_settings, list_modes, load_mode, mode_path,
     parse_mode, save_mode,
 )
 from dlg.opener import OpenError, Opener, open_path
@@ -276,6 +276,8 @@ class ItemsResponse(BaseModel):
         database_warning: Warning when the database is older than the limit ('' if not).
         mode: Name of the mode in use ('' = personal settings only).
         mode_warning: Why the selected mode is not used ('' if it is, or none is selected).
+        input_options: The mode's options and default per input column (only
+            columns the table has as input columns; empty without a mode).
     """
 
     source: str
@@ -289,6 +291,7 @@ class ItemsResponse(BaseModel):
     database_warning: str = ""
     mode: str = ""
     mode_warning: str = ""
+    input_options: dict[str, InputSpec] = Field(default_factory=dict)
 
 
 class LayoutColumnInfo(BaseModel):
@@ -843,6 +846,8 @@ def create_app(
             warnings=layout.warnings if layout else [],
             database_modified=database_modified, database_warning=database_warning,
             mode=settings.mode_name, mode_warning=settings.warning,
+            input_options={name: spec for name, spec in (settings.mode.inputs if settings.mode else {}).items()
+                           if name in {c.name for c in table.columns if c.user_input}},
         )
 
     @app.get("/api/layout", response_model=LayoutResponse)

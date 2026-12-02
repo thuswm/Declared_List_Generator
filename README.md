@@ -125,7 +125,7 @@ are appended to an existing file with their defaults, so you can see and change 
 A **mode** is the shared setup for one kind of declared list, so a team does
 not have to set it up by hand: item database, ID column, Word template, table
 layout file and sheet, session library folders, and for each input (✎)
-column its options and default value (used from 0.9.0 step 4). Each mode is a
+column its options and default value. Each mode is a
 JSON file (`<name>.json`) in the **modes folder** (Settings → *Modes folder*,
 e.g. on a network drive).
 
@@ -148,6 +148,15 @@ e.g. on a network drive).
   are always your own.
 - A mode file that is missing or broken does not stop DLG: your own settings
   are used, and a warning says why.
+- **Input columns with options:** in a selected row, a column with *Only
+  these* is a drop-down; other options are offered as suggestions while you
+  type (any text is allowed). When you **select** an item, the mode's
+  **default** values fill its empty input cells; they are normal values from
+  then on (saved, exported, changeable), so the document does not depend on
+  the mode. Loading a session or opening a document does not add defaults.
+  A value that is not in a strict list (from an older session, a document or
+  another mode) is kept, but shown in red with a ⚠ entry in the drop-down;
+  choose a listed value to fix it.
 - Saved sessions record the mode in use. Loading a session saved with
   another mode (or without one) shows a notice.
 

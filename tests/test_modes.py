@@ -330,3 +330,23 @@ def test_settings_modes_dir(tmp_path: Path) -> None:
     assert client.put("/api/settings", json={"modes_dir": str(tmp_path / "nope")}).status_code == 400
     assert client.put("/api/settings", json={"modes_dir": ""}).json()["modes_dir"] == ""
     assert client.put("/api/settings", json={"modes_dir": modes}).json()["modes_dir"] == modes
+
+
+# ---- step 4: options and defaults for input columns -------------------------
+
+def test_api_items_carry_the_modes_input_options(tmp_path: Path) -> None:
+    """Only input columns of the table get options; without a mode there are none."""
+    client = _client(tmp_path, "")
+    assert client.get("/api/items").json()["input_options"] == {}
+    _write(tmp_path / "share" / "modes" / "Inputs.json", _mode(inputs={
+        "Checked by": {"options": ["Ann", "Bob"], "only_options": True, "default": "Ann"},
+        "Serial number": {"options": ["SN-1"]},
+        "Name": {"options": ["not an input column"]},
+        "Gone": {"options": ["x"]},
+    }))
+    client.put("/api/modes/active", json={"name": "Inputs"})
+    options = client.get("/api/items").json()["input_options"]
+    assert options == {
+        "Checked by": {"options": ["Ann", "Bob"], "only_options": True, "default": "Ann"},
+        "Serial number": {"options": ["SN-1"], "only_options": False, "default": ""},
+    }

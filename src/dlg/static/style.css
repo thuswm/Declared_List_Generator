@@ -117,6 +117,9 @@ td.input-cell { padding: .2rem .4rem; }
   background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: .2rem .4rem;
 }
 .cell-input:read-only { background: transparent; border-color: transparent; cursor: pointer; }
+select.cell-input { padding: .15rem .3rem; }
+/* A value outside the mode's strict list: kept, but marked. */
+td.off-list .cell-input { border-color: var(--danger); color: var(--danger); }
 
 /* Settings panel (collapsible). */
 .settings > summary { cursor: pointer; list-style-position: inside; }
