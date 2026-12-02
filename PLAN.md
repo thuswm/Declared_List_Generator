@@ -6,8 +6,21 @@ Keep this file short (about one screen). Details live elsewhere:
 ## Status
 - **Released:** `v0.8.0` (2026-12-02, pre-release) – documents open in MS Word (*Open from Word…*, *Update in Word*). Tested with a fake Word only. Plan: [docs/archive/release-0.8.0-plan.md](docs/archive/release-0.8.0-plan.md).
 - Earlier: `v0.7.1` (2026-11-30), `v0.7.0` (2026-11-29), `v0.6.0` (2026-11-29), `v0.5.0` (2026-11-24) – pre-releases; `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
-- **Open checks:** user tries 0.8.0 on Windows with real Word (see [backlog](docs/backlog.md)), plus the remaining 0.7.1/0.7.0/older checks. *Open folder* confirmed working (2026-12-02).
+- **Open checks:** the list below; older ones (0.7.1, 0.7.0, …) in the [backlog](docs/backlog.md). *Open folder* confirmed working (2026-12-02).
 - **Next step:** 0.9.0 step 1 (combined cells), on a new branch `release/0.9.0` from `main`.
+
+## Your checks on Windows (0.8.0, real Word)
+Tested here with a fake Word only. Tick or note findings in `my_notes.md`.
+- [ ] `git pull`, then `.venv\Scripts\pip install -e ".[dev]"` (installs `pywin32`); `start_dlg.bat`; header shows v0.8.0.
+- [ ] *Open from Word…* is shown. With Word closed: "Word is not running". With Word open: lists local files and a checked-out document (URL); read-only ones marked.
+- [ ] Open a DLG export from Word: selection, typed values, configuration name; *Editing: … (in Word)*; tooltip shows the export date.
+- [ ] *Update in Word*: only DLG's table changes; the table keeps its Alt Text title, widths, repeating header rows and rotated text.
+- [ ] No extra empty paragraph after the table.
+- [ ] File → Info → Properties → Advanced → Custom: `DLG.…` updated.
+- [ ] **One** Ctrl+Z reverts table and properties (Undo list: "DLG: update declared list"); the document stays unsaved.
+- [ ] Read-only document (not checked out) → "check it out" message. Close the document in Word, then Update → "no longer open in Word".
+- [ ] *Review…* and *Save as new file* on a Word document.
+- [ ] Track Changes on: what happens (are the revisions acceptable?).
 
 ## Release 0.9.0 – plan (from the 0.7.1 feedback, approved 2026-12-02)
 Started after the 0.8.0 release (user's choice, 2026-12-02). Design choices: [decisions](docs/decisions.md) 2026-12-02.
