@@ -3,6 +3,14 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Combined cells (0.9.0 step 1)
+- Mapping cell `A + B` (any number of parts): split on a `+` **with whitespace on both sides** (`COMBINE_SEPARATOR`), so names like `C++ level` or `Volt+Amp` stay one name; the "not in the database" warning then hints at the spaces. Only tried when the whole text matches no database column (exact or loose), so a real column named `A + B` wins.
+- Representation: `LayoutColumn.parts` (database names) and `name` = the parts joined with ` + ` in the **database's spelling**. That name is the column's value key: `apply_layout` puts the joined value into every item under it. So the export, `DLG.columns`, the reader's column mapping and the review need no special code; they look the key up like any column. The key is not a column of `ItemTable` (not shown in the GUI); `/api/items` still sends it in each item's values (harmless).
+- Joined value (`combine_values`): each part stripped, empty ones skipped, joined with `\n` (docgen writes a line break; the reader gives `\n` back, so the review compares equal text).
+- Errors (`LayoutError`): the whole cell marked `*`; a part empty or marked `*`; the ID column; an input column (from the data sheet, or made one by another mapping cell – checked after all cells); a part named twice in one cell; the same combination in two cells; a loose-matched combined name that equals a real database column. A part the database lacks → blank column + warning (like an unknown name). A part may also have its own Word column.
+- GUI order (`columns_in_layout_order`): the parts take the combined column's place, side by side.
+- Reader: keys of the **current** layout's combined columns count as known. A document exported with a combination that the layout no longer has: that column is ignored with the usual "no longer in the item database" warning.
+
 ## 2026-12-02 – Release 0.8.0
 - `pyproject.toml`: `pywin32; sys_platform == 'win32'` (approved as Windows-only), and `lxml` listed explicitly because `flatopc`, `docmeta` and `wordsource` import it directly (it already came with python-docx). Existing Windows installs need `pip install -e .` again; README says so.
 - Released as a pre-release: real Word behaviour is unchecked (open checks in the backlog).

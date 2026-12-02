@@ -333,6 +333,15 @@ sheet as the Word table's (*Table font size*) to judge the proportions.
   **warning** (status bar, ⚠ on the "Word table" label; hover it for details).
   The export still works. Use `\blank` to silence the warning, or `*` to type the
   column in the tool.
+- **`Name + Description`** in a mapping cell is a **combined column**: one
+  Word cell holds the values of both database columns, one per line (any
+  number of columns; empty values leave no empty line). Write spaces around
+  the `+`; `Volt+Amp` is read as one name. Only plain database columns can be
+  combined – not the ID column, not input (`*`) columns, and each column once
+  per cell. A column may also have a Word column of its own next to a
+  combination. The browser shows the parts side by side; *Review…* compares
+  the combined text. If the database has a column really named `A + B`, that
+  column is used. A part the database lacks makes the column blank, with a warning.
 - Mapping names **ignore case and extra spaces** (`part  no` finds `Part No`),
   with a warning so the layout can be corrected. An exact name always wins; a
   name that loosely matches two database columns, or two mapping names that
