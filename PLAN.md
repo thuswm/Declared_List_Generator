@@ -21,6 +21,7 @@ Tested here with a fake Word only. Tick or note findings in `my_notes.md`.
 - [ ] Read-only document (not checked out) → "check it out" message. Close the document in Word, then Update → "no longer open in Word".
 - [ ] *Review…* and *Save as new file* on a Word document.
 - [ ] Track Changes on: what happens (are the revisions acceptable?).
+- [ ] *Optional, branch `release/0.9.0`:* combined cells – write `Name + Description` (spaces around `+`) in a mapping cell of your layout: both values in one Word cell, one per line; parts side by side in the browser; *Check Word table…*, *Review…* on the export.
 
 ## Release 0.9.0 – plan (from the 0.7.1 feedback, approved 2026-12-02)
 Started after the 0.8.0 release (user's choice, 2026-12-02). Design choices: [decisions](docs/decisions.md) 2026-12-02.
