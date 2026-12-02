@@ -261,6 +261,20 @@ class LayoutImportResponse(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class LayoutPreviewResponse(BaseModel):
+    """The layout editor's preview (``POST /api/modes/layout-preview``).
+
+    Attributes:
+        layout: The Word table as the mode's layout gives it (as for *Check Word table…*).
+        database_columns: The columns of the mode's item database (for the pick lists).
+        id_column: The ID column.
+    """
+
+    layout: LayoutResponse
+    database_columns: list[Column]
+    id_column: str
+
+
 class ModeColumnsResponse(BaseModel):
     """The input columns a mode's database and layout give (``POST /api/modes/columns``).
 
@@ -899,6 +913,19 @@ def create_app(
         are estimated from all items (the export uses the selected ones).
         """
         table, layout = load_data()
+        return describe_layout(table, layout, current())
+
+    def describe_layout(table: ItemTable, layout: TableLayout | None, now: Config) -> LayoutResponse:
+        """Describe the Word table for *Check Word table…* and the layout editor's preview.
+
+        Args:
+            table: The item table (with the layout applied).
+            layout: The applied layout; None for the automatic table.
+            now: The settings in use (for the template's page width and font size).
+
+        Returns:
+            Header cells, columns, width shares, warnings and sizes.
+        """
         if layout is None:
             columns = [LayoutColumnInfo(label=c.name, user_input=c.user_input) for c in table.columns]
             cells = [HeaderCell(0, i, c.name) for i, c in enumerate(table.columns)]
@@ -910,7 +937,7 @@ def create_app(
             cells, weights = layout.cells, layout.widths
             header_rows, source, warnings = layout.header_rows, layout.source, list(layout.warnings)
         try:
-            word_width, word_font = table_page(current().template_file, cfg.table_font_size)
+            word_width, word_font = table_page(now.template_file, cfg.table_font_size)
         except DocgenError:
             word_width = word_font = None  # the export reports template problems itself
         excel_font = layout.header_font_size if layout else None
@@ -1555,6 +1582,34 @@ def create_app(
         except LayoutError as exc:
             raise HTTPException(status_code=400, detail=f"Word table layout: {exc}") from exc
         return LayoutImportResponse(layout=spec.model_dump(), source=applied.source, warnings=applied.warnings)
+
+    @app.post("/api/modes/layout-preview", response_model=LayoutPreviewResponse,
+              dependencies=[Depends(require_local)])
+    def layout_preview(req: ModeColumnsRequest) -> LayoutPreviewResponse:
+        """Preview the Word table of a mode as edited (its layout matched to its database).
+
+        400 with the reason when the mode or its layout is invalid, or the
+        layout cannot be matched (e.g. a column mapped twice).
+        """
+        try:
+            mode = parse_mode(req.mode, "The mode")
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        now = apply_mode(cfg, mode, modes_folder())
+        try:
+            # The database's own columns: before the layout adds or marks input columns.
+            database = source(now).load()
+        except ItemSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            if mode.layout is not None:
+                table, layout = apply_layout(database, layout_from_spec(mode.layout, "the mode"))
+            else:
+                table, layout = load_data(now)
+        except LayoutError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return LayoutPreviewResponse(layout=describe_layout(table, layout, now),
+                                     database_columns=database.columns, id_column=database.id_column)
 
     @app.get("/api/headers", response_model=HeadersResponse, dependencies=[Depends(require_local)])
     def headers(items_file: str, layout_file: str = "", layout_sheet: str = "") -> HeadersResponse:

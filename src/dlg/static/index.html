@@ -224,6 +224,11 @@
     <p class="muted small">Empty fields use each user's own setting. Relative paths count from the modes folder
       (<span id="mode-folder"></span>), so the folder can be shared or moved as a whole.</p>
     <div id="mode-fields"></div>
+    <div class="row">
+      <span class="label-like">Table layout</span>
+      <span id="mode-layout-note" class="muted small"></span>
+      <button id="mode-layout-btn" type="button" title="Set the Word table's columns, mapping and header in DLG">Edit table layout…</button>
+    </div>
     <h3 class="mode-inputs-title">Input columns</h3>
     <div class="row">
       <button id="mode-columns-btn" type="button" title="Read the input (*) columns of this mode's database and layout">Read input columns</button>
@@ -241,6 +246,42 @@
       <button id="mode-save-as" type="button">Save as…</button>
       <button id="mode-close" type="button">Close</button>
       <button id="mode-save" type="button" class="accent">Save</button>
+    </div>
+  </dialog>
+
+  <!-- Table layout editor (a mode's layout): the Word columns, their mapping and a live preview. -->
+  <dialog id="layout-editor" class="layout-editor" aria-labelledby="le-title">
+    <div class="row le-top">
+      <h2 id="le-title">Table layout</h2>
+      <span id="le-source" class="muted small"></span>
+      <span class="le-spacer"></span>
+      <button id="le-import" type="button" title="Take over the layout sheet the mode would use (its layout file, else its database)">Import from Excel</button>
+      <button id="le-import-file" type="button" title="Take over the layout sheet of another workbook">Import from file…</button>
+      <button id="le-start" type="button" title="One Word column per database column; edit from there">Start with all database columns</button>
+      <button id="le-remove" type="button" class="danger" title="The mode then uses the layout sheet again (or the automatic table)">Remove layout</button>
+    </div>
+    <p id="le-none" class="muted small" hidden>This mode has no table layout of its own: it uses the layout sheet of its
+      layout file or database, else the automatic table (preview below). Import that sheet, or start with all database columns.</p>
+    <div id="le-body">
+      <h3>Columns <span class="muted small">left to right in Word · combined = several database columns in one cell, one per line</span></h3>
+      <div class="layout-wrap le-columns-wrap">
+        <table class="le-columns">
+          <thead><tr><th>#</th><th>Source</th><th>Database column(s) / name</th><th>Width</th><th>Move / remove</th></tr></thead>
+          <tbody id="le-columns"></tbody>
+        </table>
+      </div>
+      <div class="row"><button id="le-add" type="button">+ Add column</button></div>
+    </div>
+    <h3>Preview <span class="muted small">header as in Word; the last row shows each column's source and share of the width</span></h3>
+    <p id="le-scale" class="muted small"></p>
+    <div class="layout-wrap"><table id="le-preview" class="layout-table"></table></div>
+    <ul id="le-warnings" class="layout-warnings" hidden></ul>
+    <p id="le-error" class="browse-error" role="alert" hidden></p>
+    <datalist id="le-inputs"></datalist>
+    <div class="row browse-actions">
+      <span id="le-state" class="muted small path"></span>
+      <button id="le-close" type="button">Close</button>
+      <button id="le-save" type="button" class="accent">Save</button>
     </div>
   </dialog>
 

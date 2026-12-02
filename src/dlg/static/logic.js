@@ -456,3 +456,127 @@ export function applyDefaults(userValues, ids, specs) {
 export function offList(value, spec) {
   return Boolean(spec?.only_options && value && !spec.options.includes(value));
 }
+
+// ---- Table layout editor: column operations on a mode's layout -------------
+// A layout is {columns: [{source|input|blank, width}], header: [cells], row_heights}; an empty
+// header means "one row with the column names". The operations keep the header cells covering
+// every header row and column exactly once, as the server requires.
+
+/**
+ * The text a layout column stands for: its source column, "A + B" for a combination, the input name, or ''.
+ * @param {{source?:string|string[]|null,input?:string,blank?:boolean}} column A layout column.
+ * @returns {string} The label.
+ */
+export function layoutColumnLabel(column) {
+  if (Array.isArray(column.source)) return column.source.join(' + ');
+  return column.source || column.input || '';
+}
+
+/**
+ * Number of header rows of a layout (at least 1).
+ * @param {{header:Array<{row:number,row_span?:number}>}} layout The layout.
+ * @returns {number} The rows.
+ */
+export function layoutHeaderRows(layout) {
+  return Math.max(1, ...layout.header.map((c) => c.row + (c.row_span || 1)));
+}
+
+/** Deep copy of a layout (they are plain JSON). */
+const copyLayout = (layout) => JSON.parse(JSON.stringify(layout));
+
+/**
+ * Insert a column; merged header cells across the insertion point grow, other rows get a new cell
+ * (the bottom one shows the column's label).
+ * @param {object} layout The layout (not modified).
+ * @param {number} index Position of the new column (0 = first; columns.length = at the end).
+ * @param {object} column The new column.
+ * @returns {object} The new layout.
+ */
+export function insertLayoutColumn(layout, index, column) {
+  const next = copyLayout(layout);
+  next.columns.splice(index, 0, column);
+  if (!next.header.length) return next;
+  const rows = layoutHeaderRows(layout);
+  const covered = new Set();
+  for (const cell of next.header) {
+    const span = cell.col_span || 1;
+    if (cell.col >= index) cell.col += 1;
+    else if (cell.col + span > index) {
+      cell.col_span = span + 1; // the merge spans the insertion point: it takes in the new column
+      for (let r = cell.row; r < cell.row + (cell.row_span || 1); r += 1) covered.add(r);
+    }
+  }
+  const free = [...Array(rows).keys()].filter((r) => !covered.has(r));
+  for (const r of free) {
+    const text = r === free[free.length - 1] ? layoutColumnLabel(column) : '';
+    next.header.push({ row: r, col: index, row_span: 1, col_span: 1, text, align: 'left', valign: 'bottom', rotation: '' });
+  }
+  return next;
+}
+
+/**
+ * Remove a column; merged header cells over it shrink, cells only over it go.
+ * @param {object} layout The layout (not modified).
+ * @param {number} index The column.
+ * @returns {object} The new layout.
+ * @throws {Error} For the last column (a table needs one).
+ */
+export function removeLayoutColumn(layout, index) {
+  if (layout.columns.length <= 1) throw new Error('The table needs at least one column.');
+  const next = copyLayout(layout);
+  next.columns.splice(index, 1);
+  next.header = next.header.filter((cell) => {
+    const span = cell.col_span || 1;
+    if (cell.col > index) cell.col -= 1;
+    else if (cell.col + span > index) {
+      if (span === 1) return false;
+      cell.col_span = span - 1; // starting at the removed column, it now starts at the next one
+    }
+    return true;
+  });
+  return next;
+}
+
+/**
+ * Move a column one place left or right, with its own header cells.
+ * @param {object} layout The layout (not modified).
+ * @param {number} index The column.
+ * @param {-1|1} delta Direction.
+ * @returns {object} The new layout.
+ * @throws {Error} If a merged header cell covers only one of the two columns (it would be cut).
+ */
+export function moveLayoutColumn(layout, index, delta) {
+  const other = index + delta;
+  if (other < 0 || other >= layout.columns.length) return layout;
+  const a = Math.min(index, other);
+  const next = copyLayout(layout);
+  [next.columns[a], next.columns[a + 1]] = [next.columns[a + 1], next.columns[a]];
+  for (const cell of next.header) {
+    const span = cell.col_span || 1;
+    const coversA = cell.col <= a && a < cell.col + span;
+    const coversB = cell.col <= a + 1 && a + 1 < cell.col + span;
+    if (coversA !== coversB && span > 1) {
+      throw new Error(`The merged header cell "${cell.text || '(empty)'}" covers only one of the two columns; `
+        + 'split it first, or move the columns inside it.');
+    }
+    if (coversA && !coversB) cell.col = a + 1;
+    else if (coversB && !coversA) cell.col = a;
+  }
+  return next;
+}
+
+/**
+ * After a column's source changed: if its own bottom header cell still shows the old label, show the
+ * new one. Header text the user wrote (anything else) is kept.
+ * @param {object} layout The layout (changed in place).
+ * @param {number} index The column.
+ * @param {string} oldLabel Its label before the change.
+ */
+export function relabelLayoutColumn(layout, index, oldLabel) {
+  const label = layoutColumnLabel(layout.columns[index]);
+  // The lowest header cell over this column alone (a merged cell belongs to several columns).
+  const own = layout.header
+    .filter((c) => c.col === index && (c.col_span || 1) === 1)
+    .sort((a, b) => b.row - a.row)[0];
+  if (own && own.text === oldLabel && label !== oldLabel) own.text = label;
+}

@@ -210,3 +210,41 @@ def test_api_invalid_layout_in_the_file_falls_back(tmp_path: Path) -> None:
     body = _client(tmp_path, {**LAYOUT, "header": LAYOUT["header"][:-1]}).get("/api/items").json()
     assert body["mode"] == "" and "no header cell covers" in body["mode_warning"]
     assert body["layout"] == "layout_example.xlsx › Word layout"
+
+
+# ---- step 3: the editor's preview ------------------------------------------------
+
+def test_api_layout_preview(tmp_path: Path) -> None:
+    """The edited (unsaved) layout as Word gets it, plus the database's columns for the pick lists."""
+    client = _client(tmp_path, LAYOUT)
+    r = client.post("/api/modes/layout-preview", json={"mode": {"layout": LAYOUT}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [c["label"] for c in body["layout"]["columns"]] == ["ID", "Name", "Supplier + Category", "Checked by", "(blank)"]
+    assert body["layout"]["header_rows"] == 2 and body["layout"]["source"] == "the mode"
+    assert body["id_column"] == "ID"
+    names = [c["name"] for c in body["database_columns"]]
+    assert names == ["ID", "Name", "Description", "Category", "Supplier", "Serial number"]  # not "Checked by": the layout adds it
+    assert body["layout"]["word_width_cm"] > 20
+
+
+def test_api_layout_preview_without_a_layout_shows_what_the_mode_uses(tmp_path: Path) -> None:
+    """No layout of its own: the preview shows the layout sheet (or automatic table) the mode would use."""
+    client = _client(tmp_path, LAYOUT)
+    body = client.post("/api/modes/layout-preview",
+                       json={"mode": {"table_layout_file": str(ROOT / "data" / "layout_example.xlsx")}}).json()
+    assert body["layout"]["source"] == "layout_example.xlsx › Word layout"
+    body = client.post("/api/modes/layout-preview", json={"mode": {"items_file": str(ROOT / "data" / "items.xlsx")}}).json()
+    assert body["layout"]["source"] == ""  # items.xlsx has no layout sheet: automatic table
+
+
+def test_api_layout_preview_reports_problems(tmp_path: Path) -> None:
+    """An invalid layout or a mapping error: 400 with a readable reason; a missing column only warns."""
+    client = _client(tmp_path, LAYOUT)
+    r = client.post("/api/modes/layout-preview", json={"mode": {"layout": {"columns": [{"source": ["Name", ""]}]}}})
+    assert r.status_code == 400 and "needs column names" in r.json()["detail"]
+    r = client.post("/api/modes/layout-preview",
+                    json={"mode": {"layout": {"columns": [{"source": "Name"}, {"source": "Name"}]}}})
+    assert r.status_code == 400 and "column 1 and column 2 both map the column 'Name'" in r.json()["detail"]
+    r = client.post("/api/modes/layout-preview", json={"mode": {"layout": {"columns": [{"source": "Colour"}]}}})
+    assert r.status_code == 200 and "'Colour' (column 1) is not in the item database" in r.json()["layout"]["warnings"][0]

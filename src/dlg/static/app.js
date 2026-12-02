@@ -9,6 +9,7 @@ import {
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList,
+  layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -88,6 +89,12 @@ const el = {
   modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
   modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'),
   inputLists: $('input-lists'),
+  modeLayoutNote: $('mode-layout-note'), modeLayoutBtn: $('mode-layout-btn'),
+  le: $('layout-editor'), leSource: $('le-source'), leImport: $('le-import'), leImportFile: $('le-import-file'),
+  leStart: $('le-start'), leRemove: $('le-remove'), leNone: $('le-none'), leBody: $('le-body'),
+  leColumns: $('le-columns'), leAdd: $('le-add'), leScale: $('le-scale'), lePreview: $('le-preview'),
+  leWarnings: $('le-warnings'), leError: $('le-error'), leInputs: $('le-inputs'), leState: $('le-state'),
+  leClose: $('le-close'), leSave: $('le-save'),
 };
 
 /**
@@ -904,6 +911,27 @@ function renderLayoutCheck(layout) {
     ? `From ${layout.source} · ${layout.columns.length} columns · ${layout.header_rows} header row(s)`
     : `Automatic table · ${layout.columns.length} columns (widths follow the content of the selected items)`;
   el.layoutScale.textContent = layoutScaleText(layout);
+  fillLayoutTable(el.layoutTable, layout);
+  showLayoutWarnings(el.layoutWarnings, layout.warnings);
+}
+
+/**
+ * List layout warnings.
+ * @param {HTMLUListElement} list The list element (hidden when there are none).
+ * @param {string[]} warnings The warnings.
+ */
+function showLayoutWarnings(list, warnings) {
+  list.replaceChildren(...warnings.map((w) => make('li', w)));
+  list.hidden = warnings.length === 0;
+}
+
+/**
+ * Draw a Word table layout into a table element: header with merges and proportional widths,
+ * then a row with each column's source and share of the width.
+ * @param {HTMLTableElement} table The element.
+ * @param {{header_rows:number,columns:Array,cells:Array,widths:number[]}} layout As from /api/layout.
+ */
+function fillLayoutTable(table, layout) {
   const colgroup = document.createElement('colgroup');
   for (const w of layout.widths) {
     const col = document.createElement('col');
@@ -944,13 +972,7 @@ function renderLayoutCheck(layout) {
   }
   const tbody = document.createElement('tbody');
   tbody.append(mapping);
-  el.layoutTable.replaceChildren(colgroup, thead, tbody);
-  for (const warning of layout.warnings) {
-    const li = document.createElement('li');
-    li.textContent = warning;
-    el.layoutWarnings.append(li);
-  }
-  el.layoutWarnings.hidden = layout.warnings.length === 0;
+  table.replaceChildren(colgroup, thead, tbody);
 }
 
 // ---- Session library dialog ----------------------------------------------
@@ -1657,6 +1679,7 @@ async function editMode(name) {
   modeEditor.inputs = mode.inputs || {};
   modeEditor.columns = [];
   modeEditor.layout = mode.layout ?? null;
+  renderModeLayoutNote();
   const options = [new Option('New mode', '')];
   for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
   el.modePick.replaceChildren(...options);
@@ -1737,13 +1760,15 @@ async function readModeColumns() {
 /**
  * Save the mode in the editor.
  * @param {boolean} asNew Ask for a (new) name, as for a new mode.
+ * @param {HTMLElement} [errorBox] Where to show a failure (default: the mode dialog's).
+ * @returns {Promise<boolean>} True when saved.
  */
-async function saveMode(asNew) {
-  el.modeError.hidden = true;
+async function saveMode(asNew, errorBox = el.modeError) {
+  errorBox.hidden = true;
   let name = modeEditor.name;
   if (asNew || !name) {
     name = (window.prompt('Name of the mode (it becomes the file name):', name) || '').trim();
-    if (!name) return;
+    if (!name) return false;
   }
   const body = { name, mode: collectMode(), overwrite: name === modeEditor.name };
   let saved;
@@ -1755,9 +1780,9 @@ async function saveMode(asNew) {
       saved = await sendJson('/api/modes/file', 'PUT', { ...body, overwrite: true });
     }
   } catch (err) {
-    el.modeError.textContent = err.message;
-    el.modeError.hidden = false;
-    return;
+    errorBox.textContent = err.message;
+    errorBox.hidden = false;
+    return false;
   }
   modeEditor.name = saved.name;
   modeEditor.inputs = saved.mode.inputs;
@@ -1768,16 +1793,417 @@ async function saveMode(asNew) {
   el.modePick.replaceChildren(...options);
   el.modePick.value = saved.name;
   el.modeFile.textContent = `${saved.name}.json`;
+  renderModeLayoutNote();
   if (saved.name === state.modes.active) {
     await reloadForMode(`Saved mode "${saved.name}" (in use)`);
   } else {
     showStatus(`Saved mode "${saved.name}". Choose it under Mode to use it.`);
   }
+  return true;
+}
+
+/** Say in the mode dialog whether the mode has a table layout of its own. */
+function renderModeLayoutNote() {
+  const layout = modeEditor.layout;
+  el.modeLayoutNote.textContent = layout
+    ? `Own layout: ${layout.columns.length} column(s), ${layoutHeaderRows(layout)} header row(s)`
+    : 'None of its own: the layout sheet of its layout file or database, else the automatic table';
+}
+
+// ---- Table layout editor ---------------------------------------------------
+
+/** Kinds of Word column sources, as offered in the editor. */
+const LAYOUT_KINDS = [['source', 'Database column'], ['combined', 'Combined'], ['input', 'Input (typed in DLG)'], ['blank', 'Blank']];
+
+/**
+ * State of the table layout editor: the layout being edited (null = none of its own), the saved
+ * version (to notice changes), the mode's database columns and ID column (for the pick lists).
+ */
+const layoutEditor = { draft: null, saved: 'null', database: [], idColumn: '', timer: 0, ticket: 0 };
+
+/** Kind of a layout column, as in LAYOUT_KINDS. */
+const layoutKind = (column) => {
+  if (column.blank) return 'blank';
+  if ('input' in column) return 'input'; // also while its name is still empty
+  return Array.isArray(column.source) ? 'combined' : 'source';
+};
+
+/**
+ * A layout with each column reduced to its one source key (the server sends all keys, e.g.
+ * "input": "" on a database column), so the editor can tell the kinds apart by key.
+ * @param {object|null} layout A layout from the server.
+ * @returns {object|null} A copy with compact columns.
+ */
+function compactLayout(layout) {
+  if (!layout) return null;
+  const copy = JSON.parse(JSON.stringify(layout));
+  copy.columns = copy.columns.map((c) => {
+    if (c.blank) return { blank: true, width: c.width };
+    if (c.source !== null && c.source !== undefined) return { source: c.source, width: c.width };
+    return { input: c.input || '', width: c.width };
+  });
+  return copy;
+}
+
+/** Open the table layout editor on the mode being edited. */
+function openLayoutEditor() {
+  layoutEditor.draft = compactLayout(modeEditor.layout);
+  layoutEditor.saved = JSON.stringify(layoutEditor.draft);
+  el.leError.hidden = true;
+  el.leState.textContent = modeEditor.name ? `Mode "${modeEditor.name}"` : 'New mode (not saved yet)';
+  el.le.showModal();
+  renderLayoutEditor();
+  refreshLayoutPreview();
+}
+
+/** True when the layout differs from what was opened or last saved. */
+const layoutChanged = () => JSON.stringify(layoutEditor.draft) !== layoutEditor.saved;
+
+/** Draw the editor's buttons and column list (the preview is drawn by refreshLayoutPreview). */
+function renderLayoutEditor() {
+  const layout = layoutEditor.draft;
+  el.leNone.hidden = Boolean(layout);
+  el.leBody.hidden = !layout;
+  el.leRemove.hidden = !layout;
+  el.leInputs.replaceChildren(...layoutEditor.database.filter((c) => c.user_input).map((c) => new Option(c.name)));
+  if (!layout) {
+    el.leColumns.replaceChildren();
+    return;
+  }
+  el.leColumns.replaceChildren(...layout.columns.map((column, i) => layoutColumnRow(column, i)));
+}
+
+/**
+ * A select of the database's columns (the ID column only where allowed).
+ * @param {string} value The chosen column ('' = none yet).
+ * @param {boolean} plainOnly Leave out the ID and input columns (they cannot be combined).
+ * @returns {HTMLSelectElement} The select.
+ */
+function databaseColumnSelect(value, plainOnly) {
+  const select = make('select');
+  const names = layoutEditor.database
+    .filter((c) => !plainOnly || (!c.user_input && c.name !== layoutEditor.idColumn))
+    .map((c) => c.name);
+  const options = names.map((n) => new Option(n, n));
+  if (value && !names.includes(value)) {
+    // Named in the layout but not (or not combinable) in the database: keep it visible, marked
+    // (unmarked while the database's columns are not known yet).
+    const known = layoutEditor.database.length > 0;
+    options.unshift(new Option(known ? `⚠ ${value} (not in the database)` : value, value));
+    select.classList.toggle('le-missing', known);
+  }
+  if (!value) options.unshift(new Option('— choose —', ''));
+  select.replaceChildren(...options);
+  select.value = value;
+  return select;
+}
+
+/**
+ * Build the editor row of one Word column.
+ * @param {object} column The layout column.
+ * @param {number} index Its position.
+ * @returns {HTMLTableRowElement} The row.
+ */
+function layoutColumnRow(column, index) {
+  const tr = make('tr');
+  tr.dataset.index = String(index);
+  const kind = make('select');
+  kind.dataset.role = 'kind';
+  kind.setAttribute('aria-label', `Source of column ${index + 1}`);
+  kind.replaceChildren(...LAYOUT_KINDS.map(([value, label]) => new Option(label, value)));
+  kind.value = layoutKind(column);
+
+  const detail = make('td');
+  if (kind.value === 'source') {
+    const select = databaseColumnSelect(column.source, false);
+    select.dataset.role = 'source';
+    select.setAttribute('aria-label', `Database column of column ${index + 1}`);
+    detail.append(select);
+  } else if (kind.value === 'combined') {
+    const parts = make('div', '', 'le-parts');
+    column.source.forEach((name, p) => {
+      const part = make('span', '', 'le-part');
+      const select = databaseColumnSelect(name, true);
+      select.dataset.role = 'part';
+      select.dataset.part = String(p);
+      select.setAttribute('aria-label', `Part ${p + 1} of column ${index + 1}`);
+      part.append(select);
+      if (p > 0) part.append(layoutButton('◀', 'part-left', `Put "${name}" before "${column.source[p - 1]}"`, p));
+      if (column.source.length > 2) part.append(layoutButton('✕', 'part-remove', `Remove "${name}" from the combination`, p));
+      if (p < column.source.length - 1) part.append(make('span', '+', 'muted'));
+      parts.append(part);
+    });
+    parts.append(layoutButton('+ part', 'part-add', 'Add another database column to this cell'));
+    detail.append(parts);
+  } else if (kind.value === 'input') {
+    const input = make('input');
+    input.type = 'text';
+    input.dataset.role = 'input';
+    input.value = column.input;
+    input.placeholder = 'Name of the input column';
+    input.setAttribute('list', 'le-inputs');
+    input.setAttribute('aria-label', `Input column name of column ${index + 1}`);
+    detail.append(input);
+  } else {
+    detail.append(make('span', 'left empty in Word', 'muted small'));
+  }
+
+  const width = make('input');
+  width.type = 'number';
+  width.min = '0.5';
+  width.step = '0.5';
+  width.value = String(column.width);
+  width.dataset.role = 'width';
+  width.setAttribute('aria-label', `Width of column ${index + 1}`);
+  const last = layoutEditor.draft.columns.length - 1;
+  const moves = make('td');
+  moves.append(layoutButton('◀', 'left', 'Move left', undefined, index === 0),
+    layoutButton('▶', 'right', 'Move right', undefined, index === last),
+    layoutButton('✕', 'remove', 'Remove this column', undefined, last === 0));
+  const cells = [make('td', String(index + 1), 'le-num'), make('td'), detail, make('td'), moves];
+  cells[1].append(kind);
+  cells[3].append(width);
+  tr.append(...cells);
+  return tr;
+}
+
+/**
+ * A small button of the column list.
+ * @param {string} text Label.
+ * @param {string} action What it does (data-action).
+ * @param {string} title Tooltip.
+ * @param {number} [part] Part index for the combination buttons.
+ * @param {boolean} [disabled] Disabled.
+ * @returns {HTMLButtonElement} The button.
+ */
+function layoutButton(text, action, title, part, disabled = false) {
+  const button = make('button', text);
+  button.type = 'button';
+  button.dataset.action = action;
+  if (part !== undefined) button.dataset.part = String(part);
+  button.title = title;
+  button.setAttribute('aria-label', title);
+  button.disabled = disabled;
+  return button;
+}
+
+/**
+ * Apply a change to the layout, redraw the columns if asked, and refresh the preview.
+ * @param {(layout:object)=>object|void} change Returns a new layout, or changes the draft in place.
+ * @param {boolean} [redraw] Rebuild the column list (not while typing in it).
+ */
+function changeLayout(change, redraw = true) {
+  el.leError.hidden = true;
+  try {
+    const result = change(layoutEditor.draft);
+    if (result) layoutEditor.draft = result;
+  } catch (err) {
+    el.leError.textContent = err.message;
+    el.leError.hidden = false;
+    return;
+  }
+  if (redraw) renderLayoutEditor();
+  refreshLayoutPreview();
+}
+
+/** A database column not used yet in the layout (for a new column), else ''. */
+function unusedDatabaseColumn() {
+  const used = new Set(layoutEditor.draft.columns.flatMap((c) => [c.input, ...(Array.isArray(c.source) ? c.source : [c.source])]));
+  return layoutEditor.database.find((c) => !used.has(c.name))?.name || '';
+}
+
+/** Handle the column list's selects and fields. */
+function layoutColumnsChanged(e) {
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  const i = Number(tr.dataset.index);
+  const role = e.target.dataset.role;
+  const value = e.target.value;
+  const oldLabel = layoutColumnLabel(layoutEditor.draft.columns[i]);
+  const relabel = () => relabelLayoutColumn(layoutEditor.draft, i, oldLabel);
+  if (role === 'kind') {
+    changeLayout((layout) => {
+      const old = layout.columns[i];
+      const first = Array.isArray(old.source) ? old.source[0] : (old.source || old.input || '');
+      const { width } = old;
+      if (value === 'source') layout.columns[i] = { source: first || unusedDatabaseColumn(), width };
+      else if (value === 'combined') {
+        const plain = layoutEditor.database.filter((c) => !c.user_input && c.name !== layoutEditor.idColumn).map((c) => c.name);
+        const a = plain.includes(first) ? first : plain[0] || first;
+        layout.columns[i] = { source: [a, plain.find((n) => n !== a) || ''], width };
+      } else if (value === 'input') layout.columns[i] = { input: old.input || '', width };
+      else layout.columns[i] = { blank: true, width };
+      relabel();
+    });
+  } else if (role === 'source') {
+    changeLayout((layout) => { layout.columns[i].source = value; relabel(); });
+  } else if (role === 'part') {
+    changeLayout((layout) => { layout.columns[i].source[Number(e.target.dataset.part)] = value; relabel(); });
+  } else if (role === 'input') {
+    // Typing: keep the focus (no redraw).
+    changeLayout((layout) => { layout.columns[i].input = value.trim(); relabel(); }, false);
+  } else if (role === 'width') {
+    const width = Number(value);
+    if (e.target.validity.badInput || !(width > 0)) return; // e.g. half typed; the next valid value counts
+    changeLayout((layout) => { layout.columns[i].width = width; }, false);
+  }
+}
+
+/** Handle the column list's buttons. */
+function layoutColumnsClicked(e) {
+  const button = e.target.closest('button[data-action]');
+  if (!button) return;
+  const i = Number(button.closest('tr').dataset.index);
+  const part = Number(button.dataset.part);
+  const action = button.dataset.action;
+  changeLayout((layout) => {
+    if (action === 'left' || action === 'right') return moveLayoutColumn(layout, i, action === 'left' ? -1 : 1);
+    if (action === 'remove') return removeLayoutColumn(layout, i);
+    const oldLabel = layoutColumnLabel(layout.columns[i]);
+    const parts = layout.columns[i].source;
+    if (action === 'part-add') parts.push('');
+    else if (action === 'part-remove') parts.splice(part, 1);
+    else if (action === 'part-left') [parts[part - 1], parts[part]] = [parts[part], parts[part - 1]];
+    relabelLayoutColumn(layout, i, oldLabel);
+    return undefined;
+  });
+}
+
+/** Refresh the preview soon (several quick changes make one request). */
+function refreshLayoutPreview() {
+  clearTimeout(layoutEditor.timer);
+  layoutEditor.timer = setTimeout(previewLayout, 250);
+}
+
+/** Ask the server how the layout comes out in Word, and draw it. */
+async function previewLayout() {
+  const ticket = ++layoutEditor.ticket; // only the latest answer is drawn
+  const mode = { ...collectMode(), layout: layoutEditor.draft };
+  let result;
+  try {
+    result = await sendJson('/api/modes/layout-preview', 'POST', { mode });
+  } catch (err) {
+    if (ticket !== layoutEditor.ticket) return;
+    el.leError.textContent = err.message;
+    el.leError.hidden = false;
+    return;
+  }
+  if (ticket !== layoutEditor.ticket) return;
+  const firstTime = !layoutEditor.database.length;
+  layoutEditor.database = result.database_columns;
+  layoutEditor.idColumn = result.id_column;
+  if (firstTime) renderLayoutEditor(); // the pick lists can now offer the database's columns
+  const layout = result.layout;
+  el.leSource.textContent = layoutEditor.draft
+    ? `${layout.columns.length} column(s) · ${layout.header_rows} header row(s)`
+    : (layout.source ? `Now: ${layout.source}` : 'Now: automatic table');
+  el.leScale.textContent = layoutScaleText(layout);
+  fillLayoutTable(el.lePreview, layout);
+  showLayoutWarnings(el.leWarnings, layout.warnings);
+}
+
+/**
+ * Replace the layout by one imported from an Excel layout sheet.
+ * @param {string} [file] Workbook ('' = the mode's layout file, else its database).
+ * @param {string} [sheet] Sheet name ('' = the mode's layout sheet setting).
+ */
+async function importLayout(file = '', sheet = '') {
+  if (layoutEditor.draft && !window.confirm('Replace the current table layout with the one from Excel?')) return;
+  el.leError.hidden = true;
+  try {
+    const result = await sendJson('/api/modes/import-layout', 'POST', { mode: collectMode(), file, sheet });
+    layoutEditor.draft = compactLayout(result.layout);
+    el.leState.textContent = `Imported from ${result.source} (not saved yet)`;
+  } catch (err) {
+    el.leError.textContent = err.message;
+    el.leError.hidden = false;
+    return;
+  }
+  renderLayoutEditor();
+  refreshLayoutPreview();
+}
+
+/** Choose another workbook (and its layout sheet) to import. */
+function importLayoutFromFile() {
+  openBrowse({
+    title: 'Choose the workbook with the layout sheet', files: true, ext: '.xlsx',
+    start: state.modes?.modes_dir || '',
+    onChoose: (file) => {
+      const sheet = window.prompt('Name of the layout sheet in that workbook:', 'Word layout');
+      if (sheet !== null) importLayout(file, sheet.trim());
+    },
+  });
+}
+
+/** Start a layout with one column per database column (the ID first), header = the names. */
+function startLayoutFromDatabase() {
+  if (layoutEditor.draft && !window.confirm('Replace the current table layout?')) return;
+  const columns = layoutEditor.database.map((c) => ({ source: c.name, width: c.name === layoutEditor.idColumn ? 6 : 12 }));
+  if (!columns.length) {
+    el.leError.textContent = 'The mode\'s item database could not be read; check its path in Edit modes.';
+    el.leError.hidden = false;
+    return;
+  }
+  layoutEditor.draft = { columns, header: [], row_heights: [] };
+  renderLayoutEditor();
+  refreshLayoutPreview();
+}
+
+/** Remove the mode's own layout (it then uses the layout sheet again). */
+function removeLayout() {
+  if (!window.confirm('Remove this table layout? The mode then uses the layout sheet of its layout file or database again.')) return;
+  layoutEditor.draft = null;
+  renderLayoutEditor();
+  refreshLayoutPreview();
+}
+
+/** Save the layout into the mode file (with the mode's other fields). */
+async function saveLayout() {
+  const previous = modeEditor.layout;
+  modeEditor.layout = layoutEditor.draft;
+  if (!await saveMode(false, el.leError)) {
+    modeEditor.layout = previous; // not saved: the mode editor keeps what is in the file
+    return;
+  }
+  layoutEditor.saved = JSON.stringify(layoutEditor.draft);
+  el.leState.textContent = `Saved in mode "${modeEditor.name}"`;
+  readModeColumns(); // the input columns may have changed
+}
+
+/**
+ * Close the layout editor, asking first if there are unsaved changes.
+ * @param {Event} [e] The dialog's cancel event (Esc), prevented when the user keeps editing.
+ */
+function closeLayoutEditor(e) {
+  if (layoutChanged() && !window.confirm('Discard the changes to the table layout?')) {
+    e?.preventDefault();
+    return;
+  }
+  e?.preventDefault();
+  el.le.close();
+}
+
+/** Wire up the table layout editor. */
+function bindLayoutEditorEvents() {
+  el.modeLayoutBtn.addEventListener('click', openLayoutEditor);
+  el.leColumns.addEventListener('change', layoutColumnsChanged);
+  el.leColumns.addEventListener('input', (e) => { if (['input', 'width'].includes(e.target.dataset.role)) layoutColumnsChanged(e); });
+  el.leColumns.addEventListener('click', layoutColumnsClicked);
+  el.leAdd.addEventListener('click', () => changeLayout((layout) => insertLayoutColumn(
+    layout, layout.columns.length, unusedDatabaseColumn() ? { source: unusedDatabaseColumn(), width: 10 } : { blank: true, width: 10 })));
+  el.leImport.addEventListener('click', () => importLayout());
+  el.leImportFile.addEventListener('click', importLayoutFromFile);
+  el.leStart.addEventListener('click', startLayoutFromDatabase);
+  el.leRemove.addEventListener('click', removeLayout);
+  el.leSave.addEventListener('click', saveLayout);
+  el.leClose.addEventListener('click', () => closeLayoutEditor());
+  el.le.addEventListener('cancel', closeLayoutEditor);
 }
 
 /** Wire up the mode picker and editor. */
 function bindModeEvents() {
   buildModeFields();
+  bindLayoutEditorEvents();
   el.modeSelect.addEventListener('change', switchMode);
   el.modeEditBtn.addEventListener('click', openModeEditor);
   el.modePick.addEventListener('change', () => editMode(el.modePick.value));

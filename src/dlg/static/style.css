@@ -223,3 +223,24 @@ td.off-list .cell-input { border-color: var(--danger); color: var(--danger); }
 .mode-inputs input[type="text"] { width: 100%; min-width: 8rem; }
 .mode-inputs .mode-gone { color: var(--muted); font-style: italic; }
 .mode-box select.invalid { border-color: var(--danger); color: var(--danger); }
+
+/* Table layout editor: a large view over the page. */
+.layout-editor {
+  width: calc(100vw - 32px); height: calc(100vh - 32px); max-width: none; max-height: none;
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 1rem;
+}
+.layout-editor::backdrop { background: rgb(0 0 0 / .35); }
+.layout-editor h2 { margin: 0; }
+.layout-editor h3 { margin: .75rem 0 .25rem; font-size: 1rem; }
+.le-top { align-items: center; }
+.le-spacer { flex: 1; }
+.le-columns-wrap { max-height: 38vh; }
+.le-columns { border-collapse: collapse; width: 100%; }
+.le-columns th, .le-columns td { padding: .25rem .4rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.le-columns th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.le-columns td.le-num { color: var(--muted); width: 2rem; }
+.le-columns input[type="number"] { width: 5rem; }
+.le-parts { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.le-part { display: inline-flex; gap: .15rem; align-items: center; }
+.le-columns button { padding: .15rem .45rem; }
+.le-missing { color: var(--danger); }
