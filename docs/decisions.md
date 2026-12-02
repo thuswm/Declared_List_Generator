@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-02 – Import a layout sheet into a mode (0.10.0 step 2)
+- `modes.spec_from_layout(layout)` turns a `TableLayout` into a `LayoutSpec`; `POST /api/modes/import-layout {mode, file?, sheet?}` (local) returns `{layout, source, warnings}` **without saving**: the editor shows it, and the mode is saved from there. The button comes with the editor view (step 3).
+- Source of the sheet: the mode **as edited** (its own `layout` ignored, it is what gets replaced) → its layout file, else its database; `file`/`sheet` override (an `.xlsx`; sheet matched ignoring case as usual). Errors (no sheet, broken sheet, mapping errors, unreadable database) → 400 with the reason.
+- The sheet is imported **after** `apply_layout`, so the mode layout gets the database's spelling (loose matches resolved) and `A + B` cells become `source` lists. Columns the database lacks keep their **name** (and a combination keeps its parts as written), so the editor shows what was meant; they are blank with the same warning when used. `\blank` and empty mapping cells → `blank`; `*` columns → `input`. Trailing "automatic" row heights are dropped. The Excel header font size is not carried over (a mode layout has no Excel font; it only fed the font hint).
+- Test: the example layout imported and exported gives **byte-identical** Word table XML to exporting the sheet directly.
+
 ## 2026-12-02 – Layout in the mode file (0.10.0 step 1)
 - Format (`modes.LayoutSpec`, in `Mode.layout`): `columns` = list of `{source | input | blank, width}` (exactly one kind; `source` a name or a **list** = combined cell; a one-name list is a plain column; `input` loses a trailing `*`; `width` relative, > 0, default Excel's 8.43); `header` = list of cells `{row, col, row_span, col_span, text, align, valign, rotation}` (defaults left / bottom / horizontal, as Excel); `row_heights` = pt or null per header row. Validated: the cells cover rows × columns **exactly once** (gap, overlap, past the last column are errors), ≤ 20 header rows, ≤ 100 columns, as many heights as rows at most. An empty `header` = one row with the column names (like a sheet with only its mapping row).
 - **Mode format version 2** only when the mode has a layout; a mode without one is still written as version 1 without a `layout` key, so DLG 0.9.0 keeps reading it. Version 1 files load unchanged.

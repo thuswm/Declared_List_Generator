@@ -7,10 +7,11 @@ the per-user :class:`dlg.config.Config` (see ``dlg/config.py``).
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from typing import Any, Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
@@ -33,7 +34,7 @@ from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, colum
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
     PATH_FIELDS, TEXT_FIELDS, InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, layout_from_spec,
-    list_modes, load_mode, mode_path, parse_mode, save_mode,
+    list_modes, load_mode, mode_path, parse_mode, save_mode, spec_from_layout,
 )
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
@@ -230,6 +231,34 @@ class ModeColumnsRequest(BaseModel):
     """
 
     mode: dict[str, Any]
+
+
+class LayoutImportRequest(BaseModel):
+    """Body of ``POST /api/modes/import-layout``.
+
+    Attributes:
+        mode: The mode as edited (its database, layout file and sheet are the defaults).
+        file: Workbook to import from ('' = the mode's layout file, else its item database).
+        sheet: Layout sheet name ('' = the mode's layout sheet setting).
+    """
+
+    mode: dict[str, Any]
+    file: str = Field(default="", max_length=1000)
+    sheet: str = Field(default="", max_length=100)
+
+
+class LayoutImportResponse(BaseModel):
+    """An Excel layout sheet turned into a mode's layout (``POST /api/modes/import-layout``).
+
+    Attributes:
+        layout: The layout, in the mode file's format (:class:`dlg.modes.LayoutSpec`).
+        source: The sheet it came from, e.g. ``layout.xlsx › Word layout``.
+        warnings: Problems found on the way (as for the sheet itself).
+    """
+
+    layout: dict[str, Any]
+    source: str
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ModeColumnsResponse(BaseModel):
@@ -1493,6 +1522,39 @@ def create_app(
             inputs = order + [name for name in inputs if name not in order]
         where = now.items_file.name + (f" · {layout.source}" if layout else " · automatic table")
         return ModeColumnsResponse(input_columns=inputs, source=where)
+
+    @app.post("/api/modes/import-layout", response_model=LayoutImportResponse, dependencies=[Depends(require_local)])
+    def import_layout(req: LayoutImportRequest) -> LayoutImportResponse:
+        """Turn an Excel layout sheet into a mode's layout (*Import from Excel* in the editor).
+
+        Nothing is saved: the editor shows the result, and the mode is saved
+        from there. The sheet is matched to the mode's database first, so the
+        names get the database's spelling and ``A + B`` cells become combined columns.
+        """
+        try:
+            # The mode's own layout is what is being replaced, so it must not hide the sheet.
+            mode = parse_mode({**req.mode, "layout": None}, "The mode")
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        now = apply_mode(cfg, mode, modes_folder())
+        if req.file.strip():
+            path = _checked_path(req.file, "Layout file")
+            if path.suffix.lower() != ".xlsx":
+                raise HTTPException(status_code=400, detail=f"Layout file must be an .xlsx file: {path}")
+            now = replace(now, table_layout_file=path)
+        if req.sheet.strip():
+            now = replace(now, table_layout_sheet=req.sheet.strip())
+        file = now.table_layout_file or now.items_file
+        try:
+            table = source(now).load()
+            layout = load_layout(file, now.table_layout_sheet, required=True)
+            _, applied = apply_layout(table, layout)
+            spec = spec_from_layout(applied)
+        except ItemSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except LayoutError as exc:
+            raise HTTPException(status_code=400, detail=f"Word table layout: {exc}") from exc
+        return LayoutImportResponse(layout=spec.model_dump(), source=applied.source, warnings=applied.warnings)
 
     @app.get("/api/headers", response_model=HeadersResponse, dependencies=[Depends(require_local)])
     def headers(items_file: str, layout_file: str = "", layout_sheet: str = "") -> HeadersResponse:

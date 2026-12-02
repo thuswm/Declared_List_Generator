@@ -46,7 +46,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from dlg.config import Config
-from dlg.layout import EXCEL_DEFAULT_WIDTH, HeaderCell, LayoutColumn, TableLayout
+from dlg.layout import COMBINE_SEPARATOR, EXCEL_DEFAULT_WIDTH, HeaderCell, LayoutColumn, TableLayout
 from dlg.sessions import WINDOWS_RESERVED_NAMES
 
 #: Value of ``kind`` that marks a JSON file as a mode file (sessions are JSON too).
@@ -271,6 +271,41 @@ def layout_from_spec(spec: LayoutSpec, source: str) -> TableLayout:
     heights = list(spec.row_heights) + [None] * (rows - len(spec.row_heights))
     return TableLayout(columns=columns, header_rows=rows, cells=cells, widths=[c.width for c in spec.columns],
                        source=source, row_heights=heights, from_excel=False)
+
+
+def spec_from_layout(layout: TableLayout) -> LayoutSpec:
+    """Turn a layout (e.g. from an Excel layout sheet) into a mode's layout: *Import from Excel*.
+
+    Pass the layout **after** :func:`dlg.layout.apply_layout`, so names have
+    the database's spelling and ``A + B`` cells are resolved into their
+    parts. A column the database lacks keeps its name (it is blank with a
+    warning again when used), so the editor still shows what was meant.
+
+    Args:
+        layout: The layout.
+
+    Returns:
+        The same columns, widths, header cells and row heights.
+    """
+    columns: list[dict[str, object]] = []
+    for col, width in zip(layout.columns, layout.widths):
+        if col.parts:
+            columns.append({"source": list(col.parts), "width": width})
+        elif col.user_input:
+            columns.append({"input": col.name, "width": width})
+        elif col.name and col.blank and COMBINE_SEPARATOR.search(col.name):
+            # A combination with a missing part: keep its parts as written in the sheet.
+            columns.append({"source": [p.strip() for p in COMBINE_SEPARATOR.split(col.name)], "width": width})
+        elif col.name:
+            columns.append({"source": col.name, "width": width})
+        else:
+            columns.append({"blank": True, "width": width})
+    header = [{"row": c.row, "col": c.col, "row_span": c.row_span, "col_span": c.col_span, "text": c.text,
+               "align": c.align, "valign": c.valign, "rotation": c.rotation} for c in layout.cells]
+    heights = list(layout.row_heights)
+    while heights and heights[-1] is None:
+        heights.pop()  # trailing "automatic" heights say nothing
+    return LayoutSpec.model_validate({"columns": columns, "header": header, "row_heights": heights})
 
 
 class Mode(BaseModel):
