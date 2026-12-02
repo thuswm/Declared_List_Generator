@@ -1,24 +1,144 @@
 {
   "kind": "dlg-mode",
-  "schema_version": 1,
-  "description": "Example: the example database and layout; 'Checked by' as a drop-down with a default",
+  "schema_version": 2,
+  "description": "Example: the example database with a two-level table layout (made in DLG), a combined cell, and 'Checked by' as a drop-down",
   "items_file": "../data/items.xlsx",
   "id_column": "ID",
   "template_file": "../templates/declared_list_template.docx",
-  "table_layout_file": "../data/layout_example.xlsx",
-  "table_layout_sheet": "Word layout",
+  "table_layout_file": "",
+  "table_layout_sheet": "",
   "sessions_dir": "",
   "global_sessions_dir": "",
   "inputs": {
     "Checked by": {
-      "options": ["Ann", "Bob", "Chris"],
+      "options": [
+        "Ann",
+        "Bob",
+        "Chris"
+      ],
       "only_options": true,
       "default": "Ann"
     },
     "Serial number": {
-      "options": ["TBD at installation"],
+      "options": [
+        "TBD at installation"
+      ],
       "only_options": false,
       "default": ""
     }
+  },
+  "layout": {
+    "columns": [
+      {
+        "source": "ID",
+        "width": 10.0
+      },
+      {
+        "source": [
+          "Name",
+          "Description"
+        ],
+        "width": 30.0
+      },
+      {
+        "source": "Supplier",
+        "width": 16.0
+      },
+      {
+        "source": "Category",
+        "width": 14.0
+      },
+      {
+        "input": "Serial number",
+        "width": 18.0
+      },
+      {
+        "input": "Checked by",
+        "width": 12.0
+      }
+    ],
+    "header": [
+      {
+        "row": 0,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 2,
+        "text": "Item",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 0,
+        "col": 2,
+        "row_span": 2,
+        "col_span": 1,
+        "text": "Supplier",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 0,
+        "col": 3,
+        "row_span": 2,
+        "col_span": 1,
+        "text": "Category",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 0,
+        "col": 4,
+        "row_span": 1,
+        "col_span": 2,
+        "text": "Traceability",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 1,
+        "col": 0,
+        "row_span": 1,
+        "col_span": 1,
+        "text": "No.",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 1,
+        "col": 1,
+        "row_span": 1,
+        "col_span": 1,
+        "text": "Designation",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 1,
+        "col": 4,
+        "row_span": 1,
+        "col_span": 1,
+        "text": "Serial number",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      },
+      {
+        "row": 1,
+        "col": 5,
+        "row_span": 1,
+        "col_span": 1,
+        "text": "Checked\nby",
+        "align": "center",
+        "valign": "center",
+        "rotation": ""
+      }
+    ],
+    "row_heights": []
   }
 }

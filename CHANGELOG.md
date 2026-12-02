@@ -2,6 +2,15 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.10.0] – 2026-12-02
+The Word table layout can be made in DLG instead of an Excel sheet. Checked here in a headless Firefox; not yet tried on Windows.
+- **Table layout editor** (*Edit modes…* → *Edit table layout…*): a large view to set the Word columns – each a database column, a combined cell (several columns, one per line), an input column or blank, with a relative width – and the header: cell text with line breaks, header levels, merge and split, alignment, rotation (±90°) and row heights. The editable header is the preview; the table's width in cm and any warnings are shown below it.
+- The layout is saved **in the mode file** (JSON, mode format version 2) and wins over a layout file or sheet. Without a mode, or in a mode without a layout, the Excel layout sheet works as before.
+- **Import from Excel** takes over an existing layout sheet (the mode's, or another workbook's) unchanged: the exported Word table is identical. *Start with all database columns* begins from scratch.
+- Merged header cells stay consistent: a column added inside a merge widens it, moving a column out of a merge is refused; a column's header cell follows its source unless you wrote other text.
+- Messages about a mode's layout name the column ("column 3") instead of an Excel cell.
+- The example mode (`modes/Example.json`) now has a two-level layout made in DLG with a combined cell. A mode without a layout is still written as version 1, so DLG 0.9.0 can read it. Session files unchanged (`schema_version` 3).
+
 ## [0.9.0] – 2026-12-02
 From the user's 0.7.1 feedback. Checked here in a headless Firefox; not yet tried on Windows.
 - **Combined cells:** `Name + Description` (spaces around the `+`) in a mapping cell of the layout sheet puts the values of several database columns into one Word cell, one per line; empty values are skipped. The browser shows the parts side by side; *Review…* and reading documents back use the combined text. Only plain database columns can be combined (not the ID or input columns).

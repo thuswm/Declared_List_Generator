@@ -456,3 +456,312 @@ export function applyDefaults(userValues, ids, specs) {
 export function offList(value, spec) {
   return Boolean(spec?.only_options && value && !spec.options.includes(value));
 }
+
+// ---- Table layout editor: column operations on a mode's layout -------------
+// A layout is {columns: [{source|input|blank, width}], header: [cells], row_heights}; an empty
+// header means "one row with the column names". The operations keep the header cells covering
+// every header row and column exactly once, as the server requires.
+
+/**
+ * The text a layout column stands for: its source column, "A + B" for a combination, the input name, or ''.
+ * @param {{source?:string|string[]|null,input?:string,blank?:boolean}} column A layout column.
+ * @returns {string} The label.
+ */
+export function layoutColumnLabel(column) {
+  if (Array.isArray(column.source)) return column.source.join(' + ');
+  return column.source || column.input || '';
+}
+
+/**
+ * Number of header rows of a layout (at least 1).
+ * @param {{header:Array<{row:number,row_span?:number}>}} layout The layout.
+ * @returns {number} The rows.
+ */
+export function layoutHeaderRows(layout) {
+  return Math.max(1, ...layout.header.map((c) => c.row + (c.row_span || 1)));
+}
+
+/** Deep copy of a layout (they are plain JSON). */
+const copyLayout = (layout) => JSON.parse(JSON.stringify(layout));
+
+/**
+ * Insert a column; merged header cells across the insertion point grow, other rows get a new cell
+ * (the bottom one shows the column's label).
+ * @param {object} layout The layout (not modified).
+ * @param {number} index Position of the new column (0 = first; columns.length = at the end).
+ * @param {object} column The new column.
+ * @returns {object} The new layout.
+ */
+export function insertLayoutColumn(layout, index, column) {
+  const next = copyLayout(layout);
+  next.columns.splice(index, 0, column);
+  if (!next.header.length) return next;
+  const rows = layoutHeaderRows(layout);
+  const covered = new Set();
+  for (const cell of next.header) {
+    const span = cell.col_span || 1;
+    if (cell.col >= index) cell.col += 1;
+    else if (cell.col + span > index) {
+      cell.col_span = span + 1; // the merge spans the insertion point: it takes in the new column
+      for (let r = cell.row; r < cell.row + (cell.row_span || 1); r += 1) covered.add(r);
+    }
+  }
+  const free = [...Array(rows).keys()].filter((r) => !covered.has(r));
+  for (const r of free) {
+    const text = r === free[free.length - 1] ? layoutColumnLabel(column) : '';
+    next.header.push({ row: r, col: index, row_span: 1, col_span: 1, text, align: 'left', valign: 'bottom', rotation: '' });
+  }
+  return next;
+}
+
+/**
+ * Remove a column; merged header cells over it shrink, cells only over it go.
+ * @param {object} layout The layout (not modified).
+ * @param {number} index The column.
+ * @returns {object} The new layout.
+ * @throws {Error} For the last column (a table needs one).
+ */
+export function removeLayoutColumn(layout, index) {
+  if (layout.columns.length <= 1) throw new Error('The table needs at least one column.');
+  const next = copyLayout(layout);
+  next.columns.splice(index, 1);
+  next.header = next.header.filter((cell) => {
+    const span = cell.col_span || 1;
+    if (cell.col > index) cell.col -= 1;
+    else if (cell.col + span > index) {
+      if (span === 1) return false;
+      cell.col_span = span - 1; // starting at the removed column, it now starts at the next one
+    }
+    return true;
+  });
+  return next;
+}
+
+/**
+ * Move a column one place left or right, with its own header cells.
+ * @param {object} layout The layout (not modified).
+ * @param {number} index The column.
+ * @param {-1|1} delta Direction.
+ * @returns {object} The new layout.
+ * @throws {Error} If a merged header cell covers only one of the two columns (it would be cut).
+ */
+export function moveLayoutColumn(layout, index, delta) {
+  const other = index + delta;
+  if (other < 0 || other >= layout.columns.length) return layout;
+  const a = Math.min(index, other);
+  const next = copyLayout(layout);
+  [next.columns[a], next.columns[a + 1]] = [next.columns[a + 1], next.columns[a]];
+  for (const cell of next.header) {
+    const span = cell.col_span || 1;
+    const coversA = cell.col <= a && a < cell.col + span;
+    const coversB = cell.col <= a + 1 && a + 1 < cell.col + span;
+    if (coversA !== coversB && span > 1) {
+      throw new Error(`The merged header cell "${cell.text || '(empty)'}" covers only one of the two columns; `
+        + 'split it first, or move the columns inside it.');
+    }
+    if (coversA && !coversB) cell.col = a + 1;
+    else if (coversB && !coversA) cell.col = a;
+  }
+  return next;
+}
+
+/**
+ * After a column's source changed: if its own bottom header cell still shows the old label, show the
+ * new one. Header text the user wrote (anything else) is kept.
+ * @param {object} layout The layout (changed in place).
+ * @param {number} index The column.
+ * @param {string} oldLabel Its label before the change.
+ */
+export function relabelLayoutColumn(layout, index, oldLabel) {
+  const label = layoutColumnLabel(layout.columns[index]);
+  // The lowest header cell over this column alone (a merged cell belongs to several columns).
+  const own = layout.header
+    .filter((c) => c.col === index && (c.col_span || 1) === 1)
+    .sort((a, b) => b.row - a.row)[0];
+  if (own && own.text === oldLabel && label !== oldLabel) own.text = label;
+}
+
+// ---- Table layout editor: header operations ----------------------------------
+// A rectangle is {r0, c0, r1, c1} (inclusive). Cells have row, col, row_span, col_span.
+
+/** A new header cell with the editor's defaults. */
+const headerCell = (row, col, text = '', extra = {}) => ({
+  row, col, row_span: 1, col_span: 1, text, align: 'left', valign: 'bottom', rotation: '', ...extra,
+});
+
+/**
+ * The layout with an explicit header: an empty header (= one row with the column names) is
+ * written out as cells, so it can be edited.
+ * @param {object} layout The layout (not modified).
+ * @returns {object} A copy with header cells.
+ */
+export function explicitHeader(layout) {
+  const next = copyLayout(layout);
+  if (!next.header.length) next.header = next.columns.map((c, i) => headerCell(0, i, layoutColumnLabel(c)));
+  return next;
+}
+
+/**
+ * Which header cell covers each grid position.
+ * @param {object} layout The layout (with an explicit header).
+ * @returns {number[][]} For each row and column, the index of the covering cell in `layout.header`.
+ */
+export function headerOwners(layout) {
+  const grid = [...Array(layoutHeaderRows(layout))].map(() => Array(layout.columns.length).fill(-1));
+  layout.header.forEach((c, i) => {
+    for (let r = c.row; r < c.row + (c.row_span || 1); r += 1) {
+      for (let k = c.col; k < c.col + (c.col_span || 1); k += 1) grid[r][k] = i;
+    }
+  });
+  return grid;
+}
+
+/**
+ * The rectangle spanned by two grid positions, grown until it contains whole (merged) cells.
+ * @param {object} layout The layout (with an explicit header).
+ * @param {{row:number,col:number}} a One corner.
+ * @param {{row:number,col:number}} b The other corner.
+ * @returns {{r0:number,c0:number,r1:number,c1:number}} The rectangle (inclusive).
+ */
+export function selectionRect(layout, a, b) {
+  const rect = { r0: Math.min(a.row, b.row), c0: Math.min(a.col, b.col), r1: Math.max(a.row, b.row), c1: Math.max(a.col, b.col) };
+  let grown = true;
+  while (grown) {
+    grown = false;
+    for (const c of layout.header) {
+      const r1 = c.row + (c.row_span || 1) - 1;
+      const c1 = c.col + (c.col_span || 1) - 1;
+      const meets = c.row <= rect.r1 && r1 >= rect.r0 && c.col <= rect.c1 && c1 >= rect.c0;
+      if (meets && (c.row < rect.r0 || r1 > rect.r1 || c.col < rect.c0 || c1 > rect.c1)) {
+        Object.assign(rect, { r0: Math.min(rect.r0, c.row), r1: Math.max(rect.r1, r1), c0: Math.min(rect.c0, c.col), c1: Math.max(rect.c1, c1) });
+        grown = true;
+      }
+    }
+  }
+  return rect;
+}
+
+/** Indexes of the header cells inside a rectangle (whole cells, as selectionRect makes them). */
+export function cellsIn(layout, rect) {
+  return layout.header.map((c, i) => [c, i])
+    .filter(([c]) => c.row >= rect.r0 && c.row <= rect.r1 && c.col >= rect.c0 && c.col <= rect.c1)
+    .map(([, i]) => i);
+}
+
+/**
+ * Merge the cells of a rectangle into one. It keeps the top-left cell's format, and its text
+ * (or, if that is empty, the first non-empty text).
+ * @param {object} layout The layout (not modified).
+ * @param {{r0:number,c0:number,r1:number,c1:number}} rect Whole cells (see selectionRect).
+ * @returns {object} The new layout.
+ */
+export function mergeCells(layout, rect) {
+  const next = explicitHeader(layout);
+  const inside = new Set(cellsIn(next, rect));
+  const cells = next.header.filter((_, i) => inside.has(i)).sort((x, y) => x.row - y.row || x.col - y.col);
+  const merged = { ...cells[0], row: rect.r0, col: rect.c0, row_span: rect.r1 - rect.r0 + 1, col_span: rect.c1 - rect.c0 + 1 };
+  if (!merged.text) merged.text = cells.find((c) => c.text)?.text || '';
+  next.header = [...next.header.filter((_, i) => !inside.has(i)), merged];
+  return next;
+}
+
+/**
+ * Split the merged cells of a rectangle into single cells; the text and format stay in the
+ * top-left part, the others get the same format and no text.
+ * @param {object} layout The layout (not modified).
+ * @param {{r0:number,c0:number,r1:number,c1:number}} rect Whole cells.
+ * @returns {object} The new layout.
+ */
+export function splitCells(layout, rect) {
+  const next = explicitHeader(layout);
+  const inside = new Set(cellsIn(next, rect));
+  const header = [];
+  next.header.forEach((c, i) => {
+    if (!inside.has(i) || ((c.row_span || 1) === 1 && (c.col_span || 1) === 1)) {
+      header.push(c);
+      return;
+    }
+    for (let r = c.row; r < c.row + c.row_span; r += 1) {
+      for (let k = c.col; k < c.col + c.col_span; k += 1) {
+        const first = r === c.row && k === c.col;
+        header.push({ ...c, row: r, col: k, row_span: 1, col_span: 1, text: first ? c.text : '' });
+      }
+    }
+  });
+  next.header = header;
+  return next;
+}
+
+/**
+ * Set format fields (align, valign, rotation, text) on every cell of a rectangle.
+ * @param {object} layout The layout (not modified).
+ * @param {{r0:number,c0:number,r1:number,c1:number}} rect Whole cells.
+ * @param {object} props The fields to set.
+ * @returns {object} The new layout.
+ */
+export function setCellProps(layout, rect, props) {
+  const next = explicitHeader(layout);
+  for (const i of cellsIn(next, rect)) Object.assign(next.header[i], props);
+  return next;
+}
+
+/**
+ * Insert a header row (a new level). Cells merged down across the new row grow; elsewhere the
+ * row gets empty cells.
+ * @param {object} layout The layout (not modified).
+ * @param {number} at Position of the new row (0 = on top; the row count = at the bottom).
+ * @returns {object} The new layout.
+ */
+export function insertHeaderRow(layout, at) {
+  const next = explicitHeader(layout);
+  const covered = new Set();
+  for (const c of next.header) {
+    const span = c.row_span || 1;
+    if (c.row >= at) c.row += 1;
+    else if (c.row + span > at) {
+      c.row_span = span + 1;
+      for (let k = c.col; k < c.col + (c.col_span || 1); k += 1) covered.add(k);
+    }
+  }
+  for (let k = 0; k < next.columns.length; k += 1) if (!covered.has(k)) next.header.push(headerCell(at, k));
+  if (next.row_heights.length > at) next.row_heights.splice(at, 0, null);
+  return next;
+}
+
+/**
+ * Remove a header row. Cells merged down over it shrink; cells only in it go.
+ * @param {object} layout The layout (not modified).
+ * @param {number} row The row.
+ * @returns {object} The new layout.
+ * @throws {Error} For the last header row (a table needs one).
+ */
+export function removeHeaderRow(layout, row) {
+  const next = explicitHeader(layout);
+  if (layoutHeaderRows(next) <= 1) throw new Error('The table needs at least one header row.');
+  next.header = next.header.filter((c) => {
+    const span = c.row_span || 1;
+    if (c.row > row) c.row -= 1;
+    else if (c.row + span > row) {
+      if (span === 1) return false;
+      c.row_span = span - 1;
+    }
+    return true;
+  });
+  if (next.row_heights.length > row) next.row_heights.splice(row, 1);
+  return next;
+}
+
+/**
+ * Set the minimum height of a header row.
+ * @param {object} layout The layout (not modified).
+ * @param {number} row The row.
+ * @param {number|null} height Points; null = automatic.
+ * @returns {object} The new layout.
+ */
+export function setRowHeight(layout, row, height) {
+  const next = explicitHeader(layout);
+  while (next.row_heights.length <= row) next.row_heights.push(null);
+  next.row_heights[row] = height;
+  while (next.row_heights.length && next.row_heights[next.row_heights.length - 1] === null) next.row_heights.pop();
+  return next;
+}

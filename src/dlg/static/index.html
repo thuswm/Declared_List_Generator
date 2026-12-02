@@ -224,6 +224,11 @@
     <p class="muted small">Empty fields use each user's own setting. Relative paths count from the modes folder
       (<span id="mode-folder"></span>), so the folder can be shared or moved as a whole.</p>
     <div id="mode-fields"></div>
+    <div class="row">
+      <span class="label-like">Table layout</span>
+      <span id="mode-layout-note" class="muted small"></span>
+      <button id="mode-layout-btn" type="button" title="Set the Word table's columns, mapping and header in DLG">Edit table layout…</button>
+    </div>
     <h3 class="mode-inputs-title">Input columns</h3>
     <div class="row">
       <button id="mode-columns-btn" type="button" title="Read the input (*) columns of this mode's database and layout">Read input columns</button>
@@ -241,6 +246,69 @@
       <button id="mode-save-as" type="button">Save as…</button>
       <button id="mode-close" type="button">Close</button>
       <button id="mode-save" type="button" class="accent">Save</button>
+    </div>
+  </dialog>
+
+  <!-- Table layout editor (a mode's layout): the Word columns, their mapping and a live preview. -->
+  <dialog id="layout-editor" class="layout-editor" aria-labelledby="le-title">
+    <div class="row le-top">
+      <h2 id="le-title">Table layout</h2>
+      <span id="le-source" class="muted small"></span>
+      <span class="le-spacer"></span>
+      <button id="le-import" type="button" title="Take over the layout sheet the mode would use (its layout file, else its database)">Import from Excel</button>
+      <button id="le-import-file" type="button" title="Take over the layout sheet of another workbook">Import from file…</button>
+      <button id="le-start" type="button" title="One Word column per database column; edit from there">Start with all database columns</button>
+      <button id="le-remove" type="button" class="danger" title="The mode then uses the layout sheet again (or the automatic table)">Remove layout</button>
+    </div>
+    <p id="le-none" class="muted small" hidden>This mode has no table layout of its own: it uses the layout sheet of its
+      layout file or database, else the automatic table (preview below). Import that sheet, or start with all database columns.</p>
+    <div id="le-body">
+      <h3>Columns <span class="muted small">left to right in Word · combined = several database columns in one cell, one per line</span></h3>
+      <div class="layout-wrap le-columns-wrap">
+        <table class="le-columns">
+          <thead><tr><th>#</th><th>Source</th><th>Database column(s) / name</th><th>Width</th><th>Move / remove</th></tr></thead>
+          <tbody id="le-columns"></tbody>
+        </table>
+      </div>
+      <div class="row"><button id="le-add" type="button">+ Add column</button></div>
+      <h3>Header <span class="muted small">click a cell to select it, Shift+click to select a block; the last row shows the columns</span></h3>
+      <div class="row le-tools">
+        <button id="le-merge" type="button" title="Merge the selected cells into one">Merge</button>
+        <button id="le-split" type="button" title="Split the selected merged cells into single cells">Split</button>
+        <label>Horizontal <select id="le-align">
+          <option value="">—</option><option value="left">Left</option><option value="center">Centre</option>
+          <option value="right">Right</option><option value="justify">Justify</option></select></label>
+        <label>Vertical <select id="le-valign">
+          <option value="">—</option><option value="top">Top</option><option value="center">Centre</option>
+          <option value="bottom">Bottom</option></select></label>
+        <label>Rotation <select id="le-rotation">
+          <option value="mixed">—</option><option value="">Horizontal</option>
+          <option value="up">Up (+90°, reads bottom to top)</option><option value="down">Down (−90°, reads top to bottom)</option></select></label>
+        <span class="le-sep" aria-hidden="true"></span>
+        <button id="le-row-above" type="button" title="Insert a header level above the selection">+ Level above</button>
+        <button id="le-row-below" type="button" title="Insert a header level below the selection">+ Level below</button>
+        <button id="le-row-remove" type="button" title="Remove the selected header level(s)">Remove level</button>
+        <label title="Minimum height of the header level(s) the selection covers">Height of selected level(s) <input id="le-row-height" type="number" min="1" max="1000" step="1" class="font-size" placeholder="auto"> pt</label>
+      </div>
+      <div class="row le-text-row">
+        <label for="le-text">Cell text</label>
+        <textarea id="le-text" rows="2" maxlength="1000" spellcheck="false" placeholder="Select one cell to type its text (Enter = new line)"></textarea>
+        <span id="le-selection" class="muted small"></span>
+      </div>
+      <div class="layout-wrap"><table id="le-header" class="layout-table le-header"></table></div>
+    </div>
+    <div id="le-preview-block">
+      <h3>Now in Word <span class="muted small">the layout the mode uses without one of its own; the last row shows each column's source and share of the width</span></h3>
+      <div class="layout-wrap"><table id="le-preview" class="layout-table"></table></div>
+    </div>
+    <p id="le-scale" class="muted small"></p>
+    <ul id="le-warnings" class="layout-warnings" hidden></ul>
+    <p id="le-error" class="browse-error" role="alert" hidden></p>
+    <datalist id="le-inputs"></datalist>
+    <div class="row browse-actions">
+      <span id="le-state" class="muted small path"></span>
+      <button id="le-close" type="button">Close</button>
+      <button id="le-save" type="button" class="accent">Save</button>
     </div>
   </dialog>
 
