@@ -763,3 +763,42 @@ export function setRowHeight(layout, row, height) {
   while (next.row_heights.length && next.row_heights[next.row_heights.length - 1] === null) next.row_heights.pop();
   return next;
 }
+
+/**
+ * Whether a mode gives an input column any help (text or images).
+ * @param {{help?: string, help_images?: string[]}|undefined} spec The column's options from the mode.
+ * @returns {boolean} True if there is something to show.
+ */
+export function hasHelp(spec) {
+  return Boolean(spec?.help || spec?.help_images?.length);
+}
+
+/**
+ * Address of one help image of the active mode (the server picks the file; no path is sent).
+ * @param {string} column The input column.
+ * @param {number} index Position in its help images.
+ * @returns {string} The URL.
+ */
+export function helpImageUrl(column, index) {
+  return `/api/modes/help-image?${new URLSearchParams({ column, index: String(index) })}`;
+}
+
+/**
+ * Write a path inside a folder relative to it (with "/"), so a shared folder can be moved as a whole.
+ * Paths outside the folder are returned unchanged. Windows paths (drive letter or UNC) compare
+ * without regard to case or the kind of slash.
+ * @param {string} path Full path of a file.
+ * @param {string} folder Full path of the folder ('' = none).
+ * @returns {string} The relative path, or `path` itself.
+ */
+export function relativeTo(path, folder) {
+  if (!folder) return path;
+  const windows = /^([a-z]:|[\\/]{2})/i.test(folder);
+  const norm = (p) => {
+    const text = windows ? p.replace(/\\/g, '/').toLowerCase() : p;
+    return text.replace(/\/+$/, '');
+  };
+  const base = `${norm(folder)}/`;
+  if (!norm(path).startsWith(base)) return path;
+  return path.slice(base.length).replace(/\\/g, '/');
+}

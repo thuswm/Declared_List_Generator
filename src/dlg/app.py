@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -33,8 +34,8 @@ from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
-    InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, layout_from_spec,
-    list_modes, load_mode, mode_path, parse_mode, save_mode, spec_from_layout,
+    HELP_IMAGE_TYPES, InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, help_image_path,
+    layout_from_spec, list_modes, load_mode, mode_path, parse_mode, save_mode, spec_from_layout,
 )
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
@@ -1530,6 +1531,28 @@ def create_app(
                 raise HTTPException(status_code=500, detail=str(exc)) from exc
         return modes_state()
 
+    @app.get("/api/modes/help-image", dependencies=[Depends(require_local)])
+    def get_help_image(column: str, index: int) -> FileResponse:
+        """Serve one help image of an input column of the **active** mode.
+
+        The image is chosen by column and position, never by a path, so only
+        files the active mode names can be read (local only, like the modes).
+        """
+        settings = effective_settings(cfg)
+        if settings.mode is None or cfg.modes_dir is None:
+            raise HTTPException(status_code=404, detail="No mode is in use.")
+        try:
+            path = help_image_path(settings.mode, mode_file(settings.mode_name).parent, column, index)
+        except ModeError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail=f"Help image not found: {path}")
+        # The type comes from the (validated) extension. The policy keeps an SVG from running scripts
+        # on DLG's address if it is opened on its own (in an <img> browsers never run them anyway).
+        return FileResponse(path, media_type=HELP_IMAGE_TYPES[path.suffix.lower()],
+                            headers={"X-Content-Type-Options": "nosniff",
+                                     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"})
+
     @app.get("/api/modes/file", response_model=ModeFile, dependencies=[Depends(require_local)])
     def get_mode_file(name: str) -> ModeFile:
         """Return a mode's contents for the editor (paths as written in the file)."""
@@ -1673,13 +1696,18 @@ def create_app(
         Args:
             path: Folder (or a file inside it); empty for the home folder.
             files: Include files (False when choosing a folder).
-            ext: Extension of the files to list (one of ``BROWSE_EXTENSIONS``).
+            ext: Extension of the files to list (one of ``BROWSE_EXTENSIONS``), or
+                ``image`` for the image types a help image may have.
         """
         ext = ext.lower()
-        if ext not in BROWSE_EXTENSIONS:
+        if ext == "image":
+            extensions = tuple(HELP_IMAGE_TYPES)
+        elif ext in BROWSE_EXTENSIONS:
+            extensions = (ext,)
+        else:
             raise HTTPException(status_code=400, detail=f"Cannot browse for {ext} files.")
         try:
-            return list_folder(path or None, (ext,) if files else ())
+            return list_folder(path or None, extensions if files else ())
         except BrowseError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 

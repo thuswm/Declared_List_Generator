@@ -125,7 +125,8 @@ are appended to an existing file with their defaults, so you can see and change 
 A **mode** is the shared setup for one kind of declared list, so a team does
 not have to set it up by hand: item database, ID column, Word template, table
 layout file and sheet, session library folders, table font size, the text for
-empty input cells, and for each input (✎) column its options and default value. Each mode is a
+empty input cells, and for each input (✎) column its options, default value
+and help (text and images). Each mode is a
 JSON file (`<name>.json`) in the **modes folder** (Settings → *Modes folder*,
 e.g. on a network drive).
 
@@ -165,6 +166,14 @@ e.g. on a network drive).
   A value that is not in a strict list (from an older session, a document or
   another mode) is kept, but shown in red with a ⚠ entry in the drop-down;
   choose a listed value to fix it.
+- **Help for input columns:** in the editor's *Help* column a mode can give
+  an input column a help text and images (e.g. a table of the codes that go
+  into it; *Add image…* takes .png, .jpg, .gif, .svg or .webp and stores an
+  image inside the modes folder relative to it, e.g. `help/codes.png`, so
+  keep the images there). Such a column gets **ⓘ** in its header: it opens
+  the help next to the item table. The panel stays open while you type and
+  switches to the column you are filling in, if that one has help too; click
+  an image to see it full size. Values are **not checked** against the help.
 - Saved sessions record the mode in use. Loading a session saved with
   another mode (or without one) shows a notice with a **Switch to mode "X"**
   button: it switches the mode and loads the session again, so items only

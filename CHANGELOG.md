@@ -2,6 +2,12 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.12.0] – 2026-12-03
+Help for input columns (from the user's 0.10.0 notes, simplified on 2026-12-03: help instead of a code builder). Checked here in a headless Firefox; not yet tried on Windows.
+- **Help text and images per input column:** in the mode editor's new *Help* column, a mode can give an input column a help text and images, e.g. a table of the codes that go into it. *Add image…* lists image files (.png, .jpg, .gif, .svg, .webp) and stores an image inside the modes folder relative to it, so the help travels with a shared modes folder.
+- **ⓘ in the column header** opens the help next to the item table. It stays open while you type, switches to the column you are filling in (if it has help), and shows images full size on a click. A missing image is named with ⚠. Values are not checked against the help.
+- The example mode has short help texts. Mode files without help are written as before; older DLGs ignore the help (mode format unchanged). Session files unchanged (`schema_version` 3).
+
 ## [0.11.0] – 2026-12-03
 A tidier page with a clear split between Settings, Mode and Session (from the user's 0.10.0 feedback). Checked here in a headless Firefox; not yet tried on Windows.
 - **Ribbon:** three tabs at the top – **Session**, **Mode**, **Settings** – each open a group of controls; clicking the open tab folds it away and the item table gets the space. The open tab is remembered. A **status line** always shows the mode, the session (● = unsaved changes), the document being edited and the item database with its date.

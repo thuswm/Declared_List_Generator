@@ -8,7 +8,7 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList,
+  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
   setRowHeight,
@@ -48,6 +48,7 @@ const state = {
   inputOptions: {},
   // From the last item load, for the Mode tab's summary: {layout, modified, inputs}; null before.
   itemsInfo: null,
+  helpColumn: '', // input column whose help is shown ('' = panel closed)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -89,7 +90,8 @@ const el = {
   tabs: [...document.querySelectorAll('.ribbon-tabs [role="tab"]')], slMode: $('sl-mode'), slDirty: $('sl-dirty'),
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeNewBtn: $('mode-new-btn'), setupBtn: $('setup-btn'), setupDialog: $('setup-dialog'), setupClose: $('setup-close'),
-  sessionPath: $('session-path'),
+  sessionPath: $('session-path'), helpPanel: $('help-panel'), helpTitle: $('help-title'), helpText: $('help-text'),
+  helpImages: $('help-images'), helpClose: $('help-close'), imageDialog: $('image-dialog'), imageFull: $('image-full'),
   inUse: $('in-use'), inUseRows: $('in-use-rows'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
@@ -391,11 +393,65 @@ function renderHeader() {
       label.append(make('span', ' ✎', 'input-mark'));
       th.title = 'Typed by you for each selected item';
     }
-    inner.append(label, btn);
+    inner.append(label);
+    if (userInput && hasHelp(state.inputOptions[name])) {
+      const help = make('button', 'ⓘ', 'help-btn');
+      help.type = 'button';
+      help.dataset.help = name;
+      help.title = `Help for ${name}`;
+      help.setAttribute('aria-label', `Help for ${name}`);
+      inner.append(help);
+    }
+    inner.append(btn);
     th.append(inner);
     return th;
   }));
   updateFilterButtons();
+  // After a reload (e.g. another mode) the open help may have changed or gone.
+  showHelp(state.helpColumn);
+}
+
+/**
+ * Show the help of an input column in the panel next to the table, or close it.
+ * @param {string} column The input column ('' closes the panel).
+ */
+function showHelp(column) {
+  const spec = state.inputOptions[column];
+  if (!column || !hasHelp(spec)) {
+    state.helpColumn = '';
+    el.helpPanel.hidden = true;
+    markHelpButtons();
+    return;
+  }
+  state.helpColumn = column;
+  el.helpTitle.textContent = `Help: ${column}`;
+  el.helpText.textContent = spec.help || '';
+  el.helpText.hidden = !spec.help;
+  el.helpImages.replaceChildren(...(spec.help_images || []).map((name, index) => {
+    const img = make('img');
+    img.src = helpImageUrl(column, index);
+    img.alt = `${column}: ${name}`;
+    img.title = 'Click to see it full size';
+    img.addEventListener('click', () => {
+      el.imageFull.src = img.src;
+      el.imageFull.alt = img.alt;
+      el.imageDialog.showModal();
+    });
+    // A missing or unreadable file shows its name instead of a broken picture.
+    img.addEventListener('error', () => img.replaceWith(make('p', `⚠ Image not found: ${name}`, 'help-missing')));
+    return img;
+  }));
+  el.helpPanel.hidden = false;
+  markHelpButtons();
+}
+
+/** Mark the ⓘ of the column whose help is open. */
+function markHelpButtons() {
+  for (const btn of el.headRow.querySelectorAll('.help-btn')) {
+    const open = btn.dataset.help === state.helpColumn;
+    btn.classList.toggle('active', open);
+    btn.setAttribute('aria-expanded', String(open));
+  }
 }
 
 /** Highlight the filter buttons of filtered columns. */
@@ -509,6 +565,11 @@ function clearColumnFilter() {
 /** Wire up the column filter buttons and the filter panel. */
 function bindFilterEvents() {
   el.headRow.addEventListener('click', (e) => {
+    const help = e.target.closest('.help-btn');
+    if (help) {
+      showHelp(state.helpColumn === help.dataset.help ? '' : help.dataset.help);
+      return;
+    }
     const btn = e.target.closest('.filter-btn');
     if (!btn) return;
     if (state.panel?.button === btn) closeFilter();
@@ -1886,11 +1947,15 @@ function collectMode() {
   }
   mode.inputs = {};
   for (const tr of el.modeInputs.children) {
-    const options = parseOptions(tr.querySelector('textarea').value);
+    const options = parseOptions(tr.querySelector('textarea.mode-options').value);
     const only = tr.querySelector('input[type="checkbox"]').checked;
     const value = tr.querySelector('input[type="text"]').value.trim();
+    const help = tr.querySelector('textarea.mode-help').value.trim();
+    const images = JSON.parse(tr.dataset.images);
     // Rows without any setting are left out, so the file lists only what the mode really sets.
-    if (options.length || only || value) mode.inputs[tr.dataset.column] = { options, only_options: only, default: value };
+    if (options.length || only || value || help || images.length) {
+      mode.inputs[tr.dataset.column] = { options, only_options: only, default: value, help, help_images: images };
+    }
   }
   if (modeEditor.layout) mode.layout = modeEditor.layout; // not shown here, but must not be lost on Save
   return mode;
@@ -1907,7 +1972,7 @@ function renderModeInputs() {
     if (modeEditor.columns.length && !modeEditor.columns.includes(name)) {
       nameCell.append(make('span', ' (not in the layout)', 'mode-gone'));
     }
-    const options = make('textarea');
+    const options = make('textarea', '', 'mode-options');
     options.rows = Math.min(Math.max(spec.options.length, 2), 6);
     options.value = spec.options.join('\n');
     options.setAttribute('aria-label', `Options for ${name}`);
@@ -1919,15 +1984,59 @@ function renderModeInputs() {
     value.type = 'text';
     value.value = spec.default;
     value.setAttribute('aria-label', `Default for ${name}`);
-    const cells = [nameCell, make('td'), make('td'), make('td')];
+    const cells = [nameCell, make('td'), make('td'), make('td'), make('td', '', 'mode-help-cell')];
     cells[1].append(options);
     cells[2].append(only);
     cells[3].append(value);
+    cells[4].append(...helpEditor(tr, name, spec));
     tr.append(...cells);
     return tr;
   });
   el.modeInputs.replaceChildren(...rows);
   el.modeInputsEmpty.hidden = rows.length > 0;
+}
+
+/**
+ * The Help cell of an input row: the help text and the list of images (kept in `tr.dataset.images`).
+ * @param {HTMLTableRowElement} tr The row (holds the image list).
+ * @param {string} name The input column.
+ * @param {{help?: string, help_images?: string[]}} spec Its settings.
+ * @returns {HTMLElement[]} The cell's contents.
+ */
+function helpEditor(tr, name, spec) {
+  const text = make('textarea', '', 'mode-help');
+  text.rows = 3;
+  text.value = spec.help || '';
+  text.placeholder = 'e.g. what the codes mean';
+  text.setAttribute('aria-label', `Help for ${name}`);
+  const list = make('ul', '', 'mode-images');
+  const draw = (images) => {
+    tr.dataset.images = JSON.stringify(images);
+    list.replaceChildren(...images.map((image, i) => {
+      const li = make('li');
+      const remove = make('button', '✕');
+      remove.type = 'button';
+      remove.title = 'Remove this image from the help (the file stays)';
+      remove.setAttribute('aria-label', `Remove ${image}`);
+      remove.addEventListener('click', () => draw(images.filter((_, k) => k !== i)));
+      li.append(make('span', image, 'path'), remove);
+      return li;
+    }));
+  };
+  draw(spec.help_images || []);
+  const add = make('button', 'Add image…');
+  add.type = 'button';
+  add.title = 'An image inside the modes folder is stored relative to it, so the folder can be shared or moved';
+  add.addEventListener('click', () => openBrowse({
+    title: `Choose a help image for ${name} (.png, .jpg, .gif, .svg, .webp)`, files: true, ext: 'image',
+    start: state.modes?.modes_dir || '',
+    onChoose: (path) => {
+      const image = relativeTo(path, state.modes?.modes_dir || '');
+      const images = JSON.parse(tr.dataset.images);
+      if (!images.includes(image)) draw([...images, image]);
+    },
+  }));
+  return [text, list, add];
 }
 
 /** Ask the server which input columns the mode (as edited) has, and add rows for them. */
@@ -2598,7 +2707,7 @@ function renderBrowseList(listing) {
     frag.append(li);
   }
   if (items.length === 0) {
-    frag.append(make('li', browse.files ? `No folders or ${browse.ext} files here.` : 'No sub-folders here.', 'empty'));
+    frag.append(make('li', browse.files ? `No folders or ${browse.ext === 'image' ? 'image' : browse.ext} files here.` : 'No sub-folders here.', 'empty'));
   }
   el.browseList.replaceChildren(frag);
 }
@@ -2606,7 +2715,7 @@ function renderBrowseList(listing) {
 /** Show what "Select" will pick and enable it accordingly. */
 function updateBrowseChoice() {
   const pick = browse.files ? browse.chosen : browse.path;
-  el.browseChoice.textContent = pick || (browse.files ? `Choose a ${browse.ext} file` : '');
+  el.browseChoice.textContent = pick || (browse.files ? `Choose ${browse.ext === 'image' ? 'an image' : `a ${browse.ext}`} file` : '');
   el.browseSelect.disabled = !pick;
 }
 
@@ -2714,6 +2823,13 @@ async function exitTool() {
 /** Wire up all event handlers. */
 function bindEvents() {
   el.exitBtn.addEventListener('click', exitTool);
+  el.helpClose.addEventListener('click', () => showHelp(''));
+  // The open help follows the input column being filled in (columns without help leave it as it is).
+  el.rows.addEventListener('focusin', (e) => {
+    const column = e.target.closest('.cell-input')?.dataset.column;
+    if (state.helpColumn && column && column !== state.helpColumn && hasHelp(state.inputOptions[column])) showHelp(column);
+  });
+  el.imageDialog.addEventListener('click', () => el.imageDialog.close());
   for (const tab of el.tabs) {
     // A second click on the open tab folds the ribbon away.
     tab.addEventListener('click', () => openTab(tab.getAttribute('aria-selected') === 'true' ? '' : tab.dataset.pane));
