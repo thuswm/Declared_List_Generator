@@ -40,6 +40,52 @@
 
   <main>
     <section id="pane-settings" class="panel ribbon-pane settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <p class="muted small">How you work with DLG: folders and warnings. What goes into the document is set in the Mode tab.</p>
+      <div class="row">
+        <label for="modes-dir">Modes folder</label>
+        <input id="modes-dir" type="text" class="wide path" spellcheck="false"
+               placeholder="Empty: no modes. A folder with shared mode files, e.g. on a network drive">
+        <button id="modes-browse" type="button">Browse…</button>
+      </div>
+      <div class="row">
+        <label for="sessions-dir">My sessions</label>
+        <input id="sessions-dir" type="text" class="wide path" spellcheck="false" placeholder="Folder for your own sessions">
+        <button id="sessions-browse" type="button">Browse…</button>
+        <span id="sessions-dir-note" class="muted small"></span>
+      </div>
+      <div class="row">
+        <label for="global-sessions-dir">Shared library</label>
+        <input id="global-sessions-dir" type="text" class="wide path" spellcheck="false"
+               placeholder="Empty: none. A folder with shared sessions, e.g. on a network drive">
+        <button id="global-sessions-browse" type="button">Browse…</button>
+        <span id="global-sessions-dir-note" class="muted small"></span>
+      </div>
+      <div class="row">
+        <label for="output-dir">Output folder</label>
+        <input id="output-dir" type="text" class="wide path" spellcheck="false" placeholder="Folder for generated Word documents">
+        <button id="output-browse" type="button">Browse…</button>
+        <button type="button" class="open-setting" data-setting="output_dir" title="Open the saved output folder">Open</button>
+      </div>
+      <div class="row">
+        <label for="db-age-days">Database age warning</label>
+        <input id="db-age-days" type="number" min="0" max="3650" step="1" class="font-size" placeholder="0">
+        <span class="muted small">days · warn when the item database file is older · 0 or empty = off</span>
+      </div>
+      <div class="row">
+        <span class="label-gap"></span>
+        <button id="settings-save" type="button" class="accent">Save settings</button>
+        <span id="config-file" class="muted small"></span>
+      </div>
+    </section>
+
+    <section id="pane-mode" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-mode" hidden>
+      <div id="mode-box" class="row" hidden>
+        <label for="mode-select">Mode</label>
+        <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
+        <button id="mode-edit-btn" type="button" title="Create or change modes">Edit modes…</button>
+      </div>
+      <p id="mode-none" class="muted small">No modes folder is set: DLG uses your own setup below. Choose a modes folder in Settings to use shared modes.</p>
+      <h3 class="pane-title">Your own setup</h3>
       <p id="mode-note" class="muted small mode-note" hidden></p>
       <div class="row">
         <label for="items-file">Item database</label>
@@ -87,36 +133,9 @@
         <span class="muted small">in Word cells of input (*) columns left empty</span>
       </div>
       <div class="row">
-        <label for="db-age-days">Database age warning</label>
-        <input id="db-age-days" type="number" min="0" max="3650" step="1" class="font-size" placeholder="0">
-        <span class="muted small">days · warn when the item database file is older · 0 or empty = off</span>
-      </div>
-      <div class="row">
-        <label for="output-dir">Output folder</label>
-        <input id="output-dir" type="text" class="wide path" spellcheck="false" placeholder="Folder for generated Word documents">
-        <button id="output-browse" type="button">Browse…</button>
-        <button type="button" class="open-setting" data-setting="output_dir" title="Open the saved output folder">Open</button>
-      </div>
-      <div class="row">
-        <label for="modes-dir">Modes folder</label>
-        <input id="modes-dir" type="text" class="wide path" spellcheck="false"
-               placeholder="Empty: no modes. A folder with shared mode files, e.g. on a network drive">
-        <button id="modes-browse" type="button">Browse…</button>
-      </div>
-      <div class="row">
         <span class="label-gap"></span>
-        <button id="settings-save" type="button" class="accent">Save settings</button>
-        <span id="config-file" class="muted small"></span>
+        <button id="setup-save" type="button" class="accent">Save</button>
       </div>
-    </section>
-
-    <section id="pane-mode" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-mode" hidden>
-      <div id="mode-box" class="row" hidden>
-        <label for="mode-select">Mode</label>
-        <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
-        <button id="mode-edit-btn" type="button" title="Create or change modes">Edit modes…</button>
-      </div>
-      <p id="mode-none" class="muted small">No modes folder is set: DLG uses your own setup from Settings. Choose a modes folder in Settings to use shared modes.</p>
     </section>
     <section id="pane-session" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-session" hidden>
       <div class="row">

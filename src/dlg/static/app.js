@@ -87,7 +87,10 @@ const el = {
   tabs: [...document.querySelectorAll('.ribbon-tabs [role="tab"]')], slMode: $('sl-mode'), slDirty: $('sl-dirty'),
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
-  modesDir: $('modes-dir'), modesBrowse: $('modes-browse'),
+  modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
+  sessionsDir: $('sessions-dir'), sessionsBrowse: $('sessions-browse'), sessionsDirNote: $('sessions-dir-note'),
+  globalSessionsDir: $('global-sessions-dir'), globalSessionsBrowse: $('global-sessions-browse'),
+  globalSessionsDirNote: $('global-sessions-dir-note'),
   modeDialog: $('mode-dialog'), modePick: $('mode-pick'), modeFile: $('mode-file'), modeFolder: $('mode-folder'),
   modeFields: $('mode-fields'), modeColumnsBtn: $('mode-columns-btn'), modeColumnsNote: $('mode-columns-note'),
   modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
@@ -1203,6 +1206,8 @@ function changeLibraryFolder() {
           const cfg = await sendJson('/api/settings', 'PUT',
             kind === 'user' ? { sessions_dir: folder } : { global_sessions_dir: folder });
           state.savedSettings = cfg;
+          el.sessionsDir.value = cfg.sessions_dir;
+          el.globalSessionsDir.value = cfg.global_sessions_dir;
           await loadModes(); // the library folders in use
           if (kind === 'user') await refreshSessions();
           showStatus(`${kind === 'user' ? 'My sessions' : 'Shared library'} folder set to ${folder}.`);
@@ -1406,6 +1411,8 @@ function showSettings(cfg) {
   el.dbAgeDays.value = cfg.max_database_age_days ? String(cfg.max_database_age_days) : '';
   el.outputDir.value = cfg.output_dir;
   el.modesDir.value = cfg.modes_dir;
+  el.sessionsDir.value = cfg.sessions_dir;
+  el.globalSessionsDir.value = cfg.global_sessions_dir;
   // The folders in use come from GET /api/modes (a mode may set them); these are only a first guess.
   if (!state.modes) state.libraryDirs = { user: cfg.sessions_dir, global: cfg.global_sessions_dir };
   state.savedSettings = cfg;
@@ -1521,7 +1528,9 @@ async function saveSettings() {
     el.dbAgeDays.focus();
     return;
   }
+  // Settings (general) and the Mode tab's own setup share one save: both are the personal config.toml.
   el.settingsSave.disabled = true;
+  el.setupSave.disabled = true;
   try {
     const before = state.savedDatabase;
     const cfg = await sendJson('/api/settings', 'PUT', {
@@ -1537,9 +1546,12 @@ async function saveSettings() {
       max_database_age_days: ageDays,
       output_dir: el.outputDir.value.trim(),
       modes_dir: el.modesDir.value.trim(),
+      sessions_dir: el.sessionsDir.value.trim(),
+      global_sessions_dir: el.globalSessionsDir.value.trim(),
     });
     showSettings(cfg);
-    await loadModes(); // the modes folder may have changed
+    await loadModes(); // the modes folder may have changed, and with it the library folders in use
+    await refreshSessions(); // My sessions may be another folder now
     if (state.savedDatabase === before && state.items.length) {
       showStatus('Settings saved.');
       return;
@@ -1566,6 +1578,7 @@ async function saveSettings() {
     showStatus(err.message, 'error');
   } finally {
     el.settingsSave.disabled = false;
+    el.setupSave.disabled = false;
   }
 }
 
@@ -1603,6 +1616,10 @@ function renderModes() {
   el.slMode.title = modes?.warning || '';
   if (!modes) return;
   state.libraryDirs = { user: modes.sessions_dir, global: modes.global_sessions_dir };
+  // A mode can set the library folders; the fields keep the user's own value (used with No mode).
+  const setBy = (key, folder) => (modes.overrides.includes(key) ? `Mode "${modes.active}" uses ${folder || 'none'}` : '');
+  el.sessionsDirNote.textContent = setBy('sessions_dir', modes.sessions_dir);
+  el.globalSessionsDirNote.textContent = setBy('global_sessions_dir', modes.global_sessions_dir);
   const options = [new Option('No mode', '')];
   for (const mode of modes.modes) {
     const option = new Option(mode.error ? `${mode.name} (cannot be used)` : mode.name, mode.name);
@@ -2480,7 +2497,8 @@ function chooseBrowse() {
 /** Wire up the settings panel and the browse dialog. */
 function bindSettingsEvents() {
   el.settingsSave.addEventListener('click', saveSettings);
-  for (const btn of el.settings.querySelectorAll('button.open-setting')) {
+  el.setupSave.addEventListener('click', saveSettings);
+  for (const btn of document.querySelectorAll('button.open-setting')) {
     btn.addEventListener('click', () => openSetting(btn.dataset.setting));
   }
   // The data sheet (and so its headers) depends on all three fields.
@@ -2490,20 +2508,29 @@ function bindSettingsEvents() {
   el.idColumnPick.addEventListener('change', () => { el.idColumnHint.textContent = ''; });
   el.itemsBrowse.addEventListener('click', () => openBrowse({
     title: 'Choose the item database (.xlsx)', files: true, start: el.itemsFile.value.trim(),
-    onChoose: (p) => { el.itemsFile.value = p; refreshIdColumnChoices(); el.settingsSave.focus(); },
+    onChoose: (p) => { el.itemsFile.value = p; refreshIdColumnChoices(); el.setupSave.focus(); },
   }));
   el.layoutBrowse.addEventListener('click', () => openBrowse({
     title: 'Choose the workbook with the Word layout sheet (.xlsx)', files: true,
     start: el.layoutFile.value.trim() || el.itemsFile.value.trim(),
-    onChoose: (p) => { el.layoutFile.value = p; refreshIdColumnChoices(); el.settingsSave.focus(); },
+    onChoose: (p) => { el.layoutFile.value = p; refreshIdColumnChoices(); el.setupSave.focus(); },
   }));
   el.templateBrowse.addEventListener('click', () => openBrowse({
     title: 'Choose the Word template (.docx)', files: true, ext: '.docx', start: el.templateFile.value.trim(),
-    onChoose: (p) => { el.templateFile.value = p; el.settingsSave.focus(); },
+    onChoose: (p) => { el.templateFile.value = p; el.setupSave.focus(); },
   }));
   el.modesBrowse.addEventListener('click', () => openBrowse({
     title: 'Choose the modes folder', files: false, start: el.modesDir.value.trim() || el.outputDir.value.trim(),
     onChoose: (p) => { el.modesDir.value = p; el.settingsSave.focus(); },
+  }));
+  el.sessionsBrowse.addEventListener('click', () => openBrowse({
+    title: 'Choose the folder for My sessions', files: false, start: el.sessionsDir.value.trim(),
+    onChoose: (p) => { el.sessionsDir.value = p; el.settingsSave.focus(); },
+  }));
+  el.globalSessionsBrowse.addEventListener('click', () => openBrowse({
+    title: 'Choose the shared library folder', files: false,
+    start: el.globalSessionsDir.value.trim() || el.sessionsDir.value.trim(),
+    onChoose: (p) => { el.globalSessionsDir.value = p; el.settingsSave.focus(); },
   }));
   el.outputBrowse.addEventListener('click', () => openBrowse({
     title: 'Choose the output folder', files: false, start: el.outputDir.value.trim(),

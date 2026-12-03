@@ -57,6 +57,7 @@ input.wide { flex: 1 1 24rem; max-width: 40rem; }
 .statusline .invalid { color: var(--danger); }
 .sl-dirty { color: var(--danger); }
 main .ribbon-pane { padding: .75rem 1rem; }
+.pane-title { font-size: 1rem; margin: .75rem 0 .5rem; }
 .stopped { margin: 2rem 1.25rem; }
 .muted { color: var(--muted); }
 .version { font-size: .85rem; }

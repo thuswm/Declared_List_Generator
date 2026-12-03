@@ -121,3 +121,23 @@ def test_ribbon_tabs_and_status_line_markup(tmp_path: Path) -> None:
         assert f'id="{element}"' in html, element
         assert f"$('{element}')" in js, element
     assert "<details" not in html  # Settings is a ribbon pane now, not a folding panel
+
+
+def test_settings_pane_is_general_and_setup_is_in_the_mode_pane(tmp_path: Path) -> None:
+    """Settings holds folders and warnings only; the document setup fields sit in the Mode pane."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    js = client.get("/app.js").text
+
+    def pane(name: str) -> str:
+        start = html.index(f'id="pane-{name}"')
+        return html[start:html.index("</section>", start)]
+
+    for element in ("modes-dir", "sessions-dir", "global-sessions-dir", "output-dir", "db-age-days", "settings-save"):
+        assert f'id="{element}"' in pane("settings"), element
+    for element in ("items-file", "id-column", "template-file", "layout-file", "layout-sheet", "font-size",
+                    "mark-empty", "empty-text", "mode-note", "setup-save"):
+        assert f'id="{element}"' in pane("mode"), element
+        assert f'id="{element}"' not in pane("settings"), element
+    for element in ("sessions-dir", "sessions-browse", "global-sessions-dir", "global-sessions-browse", "setup-save"):
+        assert f"$('{element}')" in js, element

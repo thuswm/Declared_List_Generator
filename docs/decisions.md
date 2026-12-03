@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Settings tab = general only (0.11.0 step 2)
+- Settings pane: a one-line explanation, then *Modes folder*, *My sessions*, *Shared library* (new here; before only in the library's *Change folder…*), *Output folder*, *Database age warning*, *Save settings*. If the active mode sets a library folder, the note next to the field says which folder the mode uses. The field keeps the user's own value, which applies with No mode.
+- Database, ID column, template, layout file/sheet, font size and *Empty input cells* moved unchanged into the Mode pane as **Your own setup**, with its own *Save* and the "mode sets …" note. This is an in-between state: step 3 turns it into a summary plus editor.
+- Both *Save* buttons call the same `saveSettings` (one `PUT /api/settings` with every field), because both are the personal `config.toml`. After saving, the library folders and *My sessions* list are read again. *Change folder…* in the library also updates the Settings fields.
+- Checked in headless Firefox: Settings shows only the five general rows; new My sessions/Shared folders saved to `config.toml` and a session saved afterwards lands in the new folder; font size saved from the Mode pane; the mode note in the Mode pane.
+
 ## 2026-12-03 – Ribbon shell (0.11.0 step 1)
 - Header: title, version, tabs `Session | Mode | Settings` (`role="tab"`, each controls a `pane-…` section in `main`), *Exit*, and a status line: *Mode* (red with the reason when the selected mode is not used), *Session* (name, configuration, library tag, ● for unsaved changes), *Document* (file name, path as tooltip), and the database line with the file's date. One pane open at a time; clicking the open tab folds it. The open tab is kept in `localStorage` (`dlg.ribbonTab`); the first visit starts folded. If the items cannot be loaded, the Settings tab opens (it used to be the `<details>` panel opening).
 - The mode picker moved from the header into the Mode pane. Without a modes folder the pane says how to get modes.
