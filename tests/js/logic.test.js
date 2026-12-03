@@ -135,8 +135,8 @@ test('sessionLabel shows the configuration name when set', () => {
 
 test('currentLabel', () => {
   assert.equal(currentLabel('', 'Rig'), '');
-  assert.equal(currentLabel('P', ''), 'Session: P');
-  assert.equal(currentLabel('P', 'Rig 7'), 'Session: P · Configuration: Rig 7');
+  assert.equal(currentLabel('P', ''), 'P');
+  assert.equal(currentLabel('P', 'Rig 7'), 'P (configuration: Rig 7)');
 });
 
 test('withUserValues fills only input columns and does not mutate', () => {

@@ -29,13 +29,13 @@
   <p class="muted">The layout sheet draws the Word table's header. This page explains what carries over to
     Word, what is scaled and what is ignored. The rules of the sheet itself (mapping row, <code>\blank</code>,
     <code>*</code> input columns) are in the README.</p>
-  <p class="muted">Since DLG 0.10.0 a mode can hold its own table layout, made in DLG (<em>Edit modes…</em> →
+  <p class="muted">Since DLG 0.10.0 a mode can hold its own table layout, made in DLG (<em>Mode</em> tab → <em>Edit mode…</em> →
     <em>Edit table layout…</em>): the same header, merges, alignment, rotation, widths and row heights, without
     Excel. <em>Import from Excel</em> takes a layout sheet over unchanged; widths and heights then mean the same
     as described here.</p>
 
   <div class="tip"><strong>Tip: use the same font size in the layout sheet as in the Word table</strong>
-    (Settings → <em>Table font size</em>; empty = the template's size). Then a header that fits in Excel
+    (<em>Your own setup…</em> in the Mode tab, or the mode → <em>Table font size</em>; empty = the template's size). Then a header that fits in Excel
     fits the same way in Word, and you can judge the proportions in Excel. <em>Check Word table…</em> warns
     when the two sizes differ and shows both widths in cm.</div>
 
@@ -98,7 +98,7 @@
   <h2>What is ignored</h2>
   <ul>
     <li>Fonts, font sizes, colours and bold/italic: the header is bold in the table's font and size
-      (Settings → <em>Table font size</em>, else the template's).</li>
+      (<em>Your own setup…</em> or the mode → <em>Table font size</em>, else the template's).</li>
     <li>Fill colours: the header is always light grey.</li>
     <li>Borders: Word draws all cell borders.</li>
     <li>Row heights of rows without rotated text, and anything outside the table's columns or below the mapping row.</li>
@@ -107,7 +107,7 @@
 
   <h2>Working on a layout</h2>
   <ol>
-    <li>Open the layout from Settings (<em>Open</em> next to <em>Table layout</em>) and edit it in Excel.</li>
+    <li>Open the layout from <em>Your own setup…</em> in the Mode tab (<em>Open</em> next to <em>Table layout</em>) and edit it in Excel.</li>
     <li>Save in Excel. The tool reads the sheet fresh every time, so there is no need to restart it.</li>
     <li>Click <em>Check Word table…</em>: header, alignment, rotation, widths in % and cm, and warnings.</li>
     <li>Export and look at the real document in Word.</li>

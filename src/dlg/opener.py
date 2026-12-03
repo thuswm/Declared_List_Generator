@@ -1,7 +1,7 @@
 """Open a file or its folder with the operating system's default program.
 
 Used for the GUI's "Open document" / "Open folder" buttons after an export and
-the "Open" buttons in Settings (database, template, layout, output folder).
+the "Open" buttons in Settings and *Your own setup…* (database, template, layout, output folder).
 The server runs on the user's own computer, so the program opens on their
 desktop (the endpoint is local-only).
 """

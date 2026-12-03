@@ -3,6 +3,43 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Release 0.11.0
+- Released as a pre-release like the earlier ones; the 0.11.0 checks are in `PLAN.md`, with a note that the older check lists' *Edit modes…* / Settings fields are now in the Mode tab.
+- If the items cannot be loaded at start-up, the **Mode** tab opens (it has *Your own setup…* with the database fields), not Settings.
+- The mode editor dialog keeps its title *Edit modes* (its list still switches between mode files).
+
+## 2026-12-03 – Session tab (0.11.0 step 4)
+- The Session pane already held name, configuration, save/library and document buttons since step 1. New: a **Stored in** line with the session's file (*not saved yet* before the first save and after opening a document).
+- Loading a session saved in another mode (or without one) still shows the notice, now with a **Switch to mode "X"** / **Switch to No mode** button in the status bar (`showStatus(text, kind, action)`; the button goes away with the next message). It switches the mode and then **applies the same session again**, so items only that mode's database has are selected after all, and the session is not marked as changed. No button if the mode file is missing or cannot be used, or without a modes folder.
+- `switchMode(name)` now takes the mode name and returns whether the server accepted the switch. The picker calls it without arguments, because passing the change event as the name would be a bug.
+- Checked in headless Firefox: a scratch mode "Plus" with an extra item DL-099; a session with DL-001 + DL-099 saved there (Stored in = its file); loaded with No mode → DL-099 skipped + button; button → mode Plus, both items selected, no ●.
+
+## 2026-12-03 – Mode tab (0.11.0 step 3)
+- Mode pane: the mode picker (with a modes folder), *Edit mode…* (only while a mode is in use; opens the mode editor on it), *New mode…* (the editor on a new mode), *Your own setup…*. Below it, a **summary** of what builds the document now (database with date, ID column, template, Word table, font size, empty input cells, input columns), and for each value where it comes from: `mode "X"` or `your own`. The values come from the new `in_use` in `GET /api/modes` (personal settings with the mode on top), plus the last item load for the table and input columns. If the items cannot be loaded, that part shows "—" and not the previous database's values.
+- **Your own setup** is a dialog now (the fields from step 2, unchanged). It is used with No mode and for every field the mode leaves empty. It reloads the saved values on opening and closes after a successful *Save*. `saveSettings` now returns whether it saved.
+- A mode can set `table_font_size` (0 = the template's font size), `mark_empty_inputs` and `empty_input_text`. They follow the same rules as the personal settings. None or `''` means "your own setting", and those values are **left out of the file**, so a mode file is unchanged unless it uses them. The **mode format version is not raised**: older DLGs ignore unknown fields (`extra="ignore"` since 0.9.0) and use their own setting. `Mode.sets()` now lists the fields a mode replaces; it is used by `/api/modes` `overrides`.
+- Fix found on the way: the export, the empty-cell count, the font-size hint of *Check Word table…* and the reading of documents (the placeholder text) used the **personal** font size and empty-cell text even with a mode. They now use the settings in use.
+- Mode editor: *Table font size* (number, pt) and *Empty input cells* (Your own setting / Write the text below / Leave empty) with *Text for empty cells*; empty number/choice fields are sent as `null`.
+- Checked in headless Firefox: summary with No mode and with Example; the editor saves 8.5 pt / write "open" into the mode file (other keys unchanged); the summary then says `mode "Example"`; *Your own setup…* saves and closes; export with the mode → Word cells 8.5 pt and "open" in the empty *Serial number* cell.
+
+## 2026-12-03 – Settings tab = general only (0.11.0 step 2)
+- Settings pane: a one-line explanation, then *Modes folder*, *My sessions*, *Shared library* (new here; before only in the library's *Change folder…*), *Output folder*, *Database age warning*, *Save settings*. If the active mode sets a library folder, the note next to the field says which folder the mode uses. The field keeps the user's own value, which applies with No mode.
+- Database, ID column, template, layout file/sheet, font size and *Empty input cells* moved unchanged into the Mode pane as **Your own setup**, with its own *Save* and the "mode sets …" note. This is an in-between state: step 3 turns it into a summary plus editor.
+- Both *Save* buttons call the same `saveSettings` (one `PUT /api/settings` with every field), because both are the personal `config.toml`. After saving, the library folders and *My sessions* list are read again. *Change folder…* in the library also updates the Settings fields.
+- Checked in headless Firefox: Settings shows only the five general rows; new My sessions/Shared folders saved to `config.toml` and a session saved afterwards lands in the new folder; font size saved from the Mode pane; the mode note in the Mode pane.
+
+## 2026-12-03 – Ribbon shell (0.11.0 step 1)
+- Header: title, version, tabs `Session | Mode | Settings` (`role="tab"`, each controls a `pane-…` section in `main`), *Exit*, and a status line: *Mode* (red with the reason when the selected mode is not used), *Session* (name, configuration, library tag, ● for unsaved changes), *Document* (file name, path as tooltip), and the database line with the file's date. One pane open at a time; clicking the open tab folds it. The open tab is kept in `localStorage` (`dlg.ribbonTab`); the first visit starts folded. If the items cannot be loaded, the Settings tab opens (it used to be the `<details>` panel opening).
+- The mode picker moved from the header into the Mode pane. Without a modes folder the pane says how to get modes.
+- `state.dirty` is now set only through `setDirty()`, which also shows or hides the ● marker. `currentLabel` no longer starts with "Session:" because the status line has that label.
+- The item table's height follows the window (`max(20rem, 100vh − 17rem)` instead of 62vh), so folding the ribbon gives the space to the table.
+- Checked in headless Firefox: tabs open, switch and fold; switching to the Example mode updates the status line; selecting an item shows ●, saving clears it and shows the session name; after a reload the last tab is open again.
+
+## 2026-12-03 – Plan for 0.11.0 (approved)
+- User's 0.10.0 feedback: Settings and mode settings overlap; the page is cluttered. Rule: **Settings** = how the user works with the tool (folders, warnings), **Mode** = how the document is built (database, template, layout, inputs; *No mode* = the personal setup, edited the same way), **Session** = this declared list (name, configuration, document, selection, values, its mode).
+- User's choices: two releases, GUI first (0.11.0), coded input cells next (0.12.0, sketch in the backlog); a slim ribbon with tabs Session | Mode | Settings that fold, plus an always-visible status line.
+- The user's reference snapshots were deleted from the working folder at the user's request (never committed). Code and docs stay generic: no standard or document names.
+
 ## 2026-12-02 – Release 0.10.0
 - The example mode now has a layout of its own (version 2), generated with DLG's import from `data/layout_example.xlsx`, with *Designation* changed to the combined cell Name + Description to show that feature; its `table_layout_file`/`sheet` are empty (the mode layout replaces them). The example layout sheet stays for *No mode* and as import source.
 - The WYSIWYG idea leaves the backlog (done); editor follow-ups (undo, copy between modes, drag widths, …) are listed there instead.

@@ -106,3 +106,53 @@ def test_layout_editor_markup(tmp_path: Path) -> None:
                     "le-preview-block"):
         assert f'id="{element}"' in html, element
         assert f"$('{element}')" in js, element
+
+
+def test_ribbon_tabs_and_status_line_markup(tmp_path: Path) -> None:
+    """Three ribbon tabs control their panes (all folded at first); the status line elements exist."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    js = client.get("/app.js").text
+    for name in ("session", "mode", "settings"):
+        assert f'id="tab-{name}"' in html and f'aria-controls="pane-{name}"' in html, name
+        pane = html[html.index(f'id="pane-{name}"'):]
+        assert " hidden>" in pane[:pane.index(">") + 1], name
+    for element in ("sl-mode", "sl-dirty", "sl-doc", "current", "source", "mode-none"):
+        assert f'id="{element}"' in html, element
+        assert f"$('{element}')" in js, element
+    assert "<details" not in html  # Settings is a ribbon pane now, not a folding panel
+
+
+def test_settings_pane_is_general_and_setup_is_reached_from_the_mode_pane(tmp_path: Path) -> None:
+    """Settings holds folders and warnings only; the Mode pane has the summary and opens the own-setup dialog."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    js = client.get("/app.js").text
+
+    def pane(name: str) -> str:
+        start = html.index(f'id="pane-{name}"')
+        return html[start:html.index("</section>", start)]
+
+    for element in ("modes-dir", "sessions-dir", "global-sessions-dir", "output-dir", "db-age-days", "settings-save"):
+        assert f'id="{element}"' in pane("settings"), element
+    start = html.index('id="setup-dialog"')
+    setup = html[start:html.index("</dialog>", start)]
+    for element in ("items-file", "id-column", "template-file", "layout-file", "layout-sheet", "font-size",
+                    "mark-empty", "empty-text", "mode-note", "setup-save", "setup-close"):
+        assert f'id="{element}"' in setup, element
+        assert f'id="{element}"' not in pane("settings"), element
+    for element in ("in-use", "in-use-rows", "setup-btn", "mode-new-btn", "mode-edit-btn"):
+        assert f'id="{element}"' in pane("mode"), element
+    for element in ("sessions-dir", "sessions-browse", "global-sessions-dir", "global-sessions-browse", "setup-save",
+                    "setup-dialog", "setup-btn", "mode-new-btn", "in-use-rows"):
+        assert f"$('{element}')" in js, element
+
+
+def test_session_pane_shows_where_the_session_is_stored(tmp_path: Path) -> None:
+    """The Session pane has the "Stored in" line; app.js fills it and offers the mode switch on load."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    start = html.index('id="pane-session"')
+    assert 'id="session-path"' in html[start:html.index("</section>", start)]
+    js = client.get("/app.js").text
+    assert "$('session-path')" in js and "switchModeAction(" in js
