@@ -89,6 +89,7 @@ const el = {
   tabs: [...document.querySelectorAll('.ribbon-tabs [role="tab"]')], slMode: $('sl-mode'), slDirty: $('sl-dirty'),
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeNewBtn: $('mode-new-btn'), setupBtn: $('setup-btn'), setupDialog: $('setup-dialog'), setupClose: $('setup-close'),
+  sessionPath: $('session-path'),
   inUse: $('in-use'), inUseRows: $('in-use-rows'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
@@ -116,9 +117,17 @@ const el = {
  * Show a message in the status bar.
  * @param {string} text Message text.
  * @param {'ok'|'error'|'warn'} kind Visual style; errors use role=alert.
+ * @param {{label: string, run: function}|null} [action] A button shown after the text.
  */
-function showStatus(text, kind = 'ok') {
+function showStatus(text, kind = 'ok', action = null) {
   el.status.textContent = text;
+  if (action) {
+    // One button that acts on the message, e.g. "Switch to mode 'Rig'"; gone with the next message.
+    const btn = make('button', action.label, 'status-action');
+    btn.type = 'button';
+    btn.addEventListener('click', action.run);
+    el.status.append(' ', btn);
+  }
   el.status.className = `status ${kind}`;
   el.status.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   el.status.hidden = false;
@@ -564,6 +573,8 @@ function renderCurrent() {
   const text = currentLabel(state.sessionName, state.configurationName);
   // Say where a session outside the user's library lives: plain Save puts a copy in My sessions.
   el.current.textContent = text ? text + LIBRARY_TAGS[state.sessionKind] : '—';
+  el.sessionPath.textContent = state.sessionPath || 'not saved yet';
+  el.sessionPath.title = state.sessionPath;
 }
 
 /** Fetch the user's library (used to ask before overwriting a session on save). */
@@ -658,13 +669,37 @@ function applySession(session, kind, path) {
   const from = kind === 'user' ? '' : ` from ${LIBRARY_NAMES[kind]}`;
   const saveNote = kind === 'user' ? '' : ' Saving stores it in My sessions.';
   const notice = modeNotice(session.mode, state.modes?.active || '');
+  const action = notice ? switchModeAction(session, kind, path) : null;
   if (unknown.length) {
-    showStatus(`Loaded "${session.name}"${from}, but ${unknown.length} item(s) are no longer in the database `
-      + `and were skipped: ${unknown.join(', ')}.${saveNote}${notice ? ` ${notice}` : ''}`, 'warn');
+    showStatus(`Loaded "${session.name}"${from}, but ${unknown.length} item(s) are not in the database `
+      + `and were skipped: ${unknown.join(', ')}.${saveNote}${notice ? ` ${notice}` : ''}`, 'warn', action);
   } else {
     const n = `${known.length} item${known.length === 1 ? '' : 's'}`;
-    showStatus(`Loaded "${session.name}"${from} (${n}).${saveNote}${notice ? ` ${notice}` : ''}`, notice ? 'warn' : 'ok');
+    showStatus(`Loaded "${session.name}"${from} (${n}).${saveNote}${notice ? ` ${notice}` : ''}`,
+      notice ? 'warn' : 'ok', action);
   }
+}
+
+/**
+ * The status button that switches to the mode a session was saved with and loads it again,
+ * so items only that mode's database has are selected after all.
+ * @param {object} session The loaded session (its `mode` differs from the one in use).
+ * @param {'user'|'global'|'other'} kind Library it came from.
+ * @param {string} path Its file.
+ * @returns {{label: string, run: function}|null} The action, or null if that mode cannot be chosen here.
+ */
+function switchModeAction(session, kind, path) {
+  const modes = state.modes;
+  const target = session.mode;
+  if (!modes?.modes_dir) return null;
+  if (target && !modes.modes.some((m) => m.name === target && !m.error)) return null; // gone or broken
+  return {
+    label: target ? `Switch to mode "${target}"` : 'Switch to No mode',
+    run: async () => {
+      if (!await switchMode(target)) return;
+      applySession(session, kind, path); // again: against the items of that mode's database
+    },
+  };
 }
 
 // ---- Declared list documents ---------------------------------------------
@@ -1699,18 +1734,22 @@ function renderInUse() {
   }));
 }
 
-/** Switch to the mode chosen in the header; reload the items and sessions it brings. */
-async function switchMode() {
-  const name = el.modeSelect.value;
+/**
+ * Switch to another mode (or No mode); reload the items and sessions it brings.
+ * @param {string} [name] The mode; default: the one chosen in the Mode tab's picker.
+ * @returns {Promise<boolean>} True if the server accepted the switch.
+ */
+async function switchMode(name = el.modeSelect.value) {
   try {
     state.modes = await sendJson('/api/modes/active', 'PUT', { name });
   } catch (err) {
     renderModes(); // back to the mode still in use
     showStatus(err.message, 'error');
-    return;
+    return false;
   }
   renderModes();
   await reloadForMode(name ? `Mode "${name}"` : 'No mode');
+  return true;
 }
 
 /**
@@ -2469,7 +2508,7 @@ function bindLayoutEditorEvents() {
 function bindModeEvents() {
   buildModeFields();
   bindLayoutEditorEvents();
-  el.modeSelect.addEventListener('change', switchMode);
+  el.modeSelect.addEventListener('change', () => switchMode());
   el.modeEditBtn.addEventListener('click', () => openModeEditor());
   el.modeNewBtn.addEventListener('click', () => openModeEditor(true));
   el.setupBtn.addEventListener('click', () => {

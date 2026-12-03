@@ -146,3 +146,13 @@ def test_settings_pane_is_general_and_setup_is_reached_from_the_mode_pane(tmp_pa
     for element in ("sessions-dir", "sessions-browse", "global-sessions-dir", "global-sessions-browse", "setup-save",
                     "setup-dialog", "setup-btn", "mode-new-btn", "in-use-rows"):
         assert f"$('{element}')" in js, element
+
+
+def test_session_pane_shows_where_the_session_is_stored(tmp_path: Path) -> None:
+    """The Session pane has the "Stored in" line; app.js fills it and offers the mode switch on load."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    start = html.index('id="pane-session"')
+    assert 'id="session-path"' in html[start:html.index("</section>", start)]
+    js = client.get("/app.js").text
+    assert "$('session-path')" in js and "switchModeAction(" in js

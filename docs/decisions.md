@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Session tab (0.11.0 step 4)
+- The Session pane already held name, configuration, save/library and document buttons since step 1. New: a **Stored in** line with the session's file (*not saved yet* before the first save and after opening a document).
+- Loading a session saved in another mode (or without one) still shows the notice, now with a **Switch to mode "X"** / **Switch to No mode** button in the status bar (`showStatus(text, kind, action)`; the button goes away with the next message). It switches the mode and then **applies the same session again**, so items only that mode's database has are selected after all, and the session is not marked as changed. No button if the mode file is missing or cannot be used, or without a modes folder.
+- `switchMode(name)` now takes the mode name and returns whether the server accepted the switch. The picker calls it without arguments, because passing the change event as the name would be a bug.
+- Checked in headless Firefox: a scratch mode "Plus" with an extra item DL-099; a session with DL-001 + DL-099 saved there (Stored in = its file); loaded with No mode → DL-099 skipped + button; button → mode Plus, both items selected, no ●.
+
 ## 2026-12-03 – Mode tab (0.11.0 step 3)
 - Mode pane: the mode picker (with a modes folder), *Edit mode…* (only while a mode is in use; opens the mode editor on it), *New mode…* (the editor on a new mode), *Your own setup…*. Below it, a **summary** of what builds the document now (database with date, ID column, template, Word table, font size, empty input cells, input columns), and for each value where it comes from: `mode "X"` or `your own`. The values come from the new `in_use` in `GET /api/modes` (personal settings with the mode on top), plus the last item load for the table and input columns. If the items cannot be loaded, that part shows "—" and not the previous database's values.
 - **Your own setup** is a dialog now (the fields from step 2, unchanged). It is used with No mode and for every field the mode leaves empty. It reloads the saved values on opening and closes after a successful *Save*. `saveSettings` now returns whether it saved.
