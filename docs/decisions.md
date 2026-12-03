@@ -3,6 +3,9 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Release 0.12.0
+- Released as a pre-release like the earlier ones; the 0.12.0 checks are in `PLAN.md` above the 0.11.0 list.
+
 ## 2026-12-03 – Editing help in the mode editor (0.12.0 step 3)
 - The *Input columns* table of the mode editor has a **Help** column: a text box, the list of images (path as stored, ✕ removes it from the help, the file stays) and *Add image…*. The image list lives in the row's `data-images` (JSON); `collectMode` reads text and images from the row, so the stop-gap from step 1 (keeping the old help) is gone. A row with only help counts as "set" and is saved.
 - *Add image…* uses the browse dialog with the new `ext=image` (`/api/fs` lists all help image types at once). The chosen file is stored **relative to the modes folder** when it is inside it (`relativeTo`, logic.js: Windows paths compared ignoring case and slash kind; POSIX paths exactly; always written with `/`), otherwise as the full path. Choosing an image twice adds it once.
