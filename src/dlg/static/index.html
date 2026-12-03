@@ -12,14 +12,20 @@
   <header class="app-header">
     <h1>Declared List Generator</h1>
     <span id="version" class="muted version"></span>
-    <span id="source" class="muted"></span>
-    <span id="mode-box" class="mode-box" hidden>
-      <label for="mode-select">Mode</label>
-      <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
-      <button id="mode-edit-btn" type="button" title="Create or change modes">Edit modes…</button>
-    </span>
-    <span id="current" class="current" aria-live="polite" hidden></span>
+    <!-- Ribbon tabs: each opens its group of controls below; a second click folds it away. -->
+    <nav class="ribbon-tabs" role="tablist" aria-label="Ribbon">
+      <button id="tab-session" type="button" role="tab" aria-selected="false" aria-controls="pane-session" data-pane="session">Session</button>
+      <button id="tab-mode" type="button" role="tab" aria-selected="false" aria-controls="pane-mode" data-pane="mode">Mode</button>
+      <button id="tab-settings" type="button" role="tab" aria-selected="false" aria-controls="pane-settings" data-pane="settings">Settings</button>
+    </nav>
     <button id="exit-btn" type="button" class="exit-btn" title="Stop the tool">Exit</button>
+    <!-- Always visible: what the page is working with. -->
+    <div class="statusline" aria-live="polite">
+      <span class="sl-item"><span class="muted">Mode:</span> <b id="sl-mode">No mode</b></span>
+      <span class="sl-item"><span class="muted">Session:</span> <b id="current">—</b><span id="sl-dirty" class="sl-dirty" title="Unsaved changes" hidden> ●</span></span>
+      <span class="sl-item"><span class="muted">Document:</span> <b id="sl-doc">—</b></span>
+      <span id="source" class="sl-item muted"></span>
+    </div>
   </header>
 
   <!-- Shown instead of the app once the server has been stopped with Exit. -->
@@ -33,8 +39,7 @@
   <div id="db-age" class="status warn db-age" role="alert" hidden></div>
 
   <main>
-    <details id="settings" class="panel settings">
-      <summary><h2>Settings</h2></summary>
+    <section id="pane-settings" class="panel ribbon-pane settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
       <p id="mode-note" class="muted small mode-note" hidden></p>
       <div class="row">
         <label for="items-file">Item database</label>
@@ -103,10 +108,17 @@
         <button id="settings-save" type="button" class="accent">Save settings</button>
         <span id="config-file" class="muted small"></span>
       </div>
-    </details>
+    </section>
 
-    <section class="panel" aria-labelledby="session-heading">
-      <h2 id="session-heading">Session</h2>
+    <section id="pane-mode" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-mode" hidden>
+      <div id="mode-box" class="row" hidden>
+        <label for="mode-select">Mode</label>
+        <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
+        <button id="mode-edit-btn" type="button" title="Create or change modes">Edit modes…</button>
+      </div>
+      <p id="mode-none" class="muted small">No modes folder is set: DLG uses your own setup from Settings. Choose a modes folder in Settings to use shared modes.</p>
+    </section>
+    <section id="pane-session" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-session" hidden>
       <div class="row">
         <label for="session-name">Name</label>
         <input id="session-name" type="text" maxlength="200" placeholder="e.g. Project A">

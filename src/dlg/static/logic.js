@@ -176,16 +176,14 @@ export function sessionLabel(s, formatDate = formatDateTime) {
 }
 
 /**
- * Text for the page header describing the current session.
+ * Text for the status line's "Session:" entry describing the current session.
  * @param {string} sessionName Name of the loaded/saved session ('' = none).
  * @param {string} configurationName Its configuration name ('' = none).
- * @returns {string} Header text, or '' when no session is current.
+ * @returns {string} The text after "Session:", or '' when no session is current.
  */
 export function currentLabel(sessionName, configurationName) {
   if (!sessionName) return '';
-  return configurationName
-    ? `Session: ${sessionName} · Configuration: ${configurationName}`
-    : `Session: ${sessionName}`;
+  return configurationName ? `${sessionName} (configuration: ${configurationName})` : sessionName;
 }
 
 /**

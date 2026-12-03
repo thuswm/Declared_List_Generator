@@ -56,7 +56,7 @@ const el = {
   clearFilters: $('clear-filters-btn'), panel: $('filter-panel'), panelTitle: $('filter-title'),
   panelQuery: $('filter-query'), panelAll: $('filter-all'), panelValues: $('filter-values'),
   panelOk: $('filter-ok'), panelCancel: $('filter-cancel'), panelClear: $('filter-clear'),
-  settings: $('settings'), itemsFile: $('items-file'), idColumn: $('id-column'), idColumnPick: $('id-column-pick'), idColumnHint: $('id-column-hint'), outputDir: $('output-dir'),
+  settings: $('pane-settings'), itemsFile: $('items-file'), idColumn: $('id-column'), idColumnPick: $('id-column-pick'), idColumnHint: $('id-column-hint'), outputDir: $('output-dir'),
   templateFile: $('template-file'), templateBrowse: $('template-browse'),
   layoutFile: $('layout-file'), layoutBrowse: $('layout-browse'), layoutSheet: $('layout-sheet'),
   fontSize: $('font-size'), markEmpty: $('mark-empty'), emptyText: $('empty-text'),
@@ -84,6 +84,8 @@ const el = {
   libraryDelete: $('library-delete'), libraryClose: $('library-close'), libraryLoad: $('library-load'),
   wordOpenBtn: $('word-open-btn'), wordDialog: $('word-dialog'), wordRows: $('word-rows'), wordEmpty: $('word-empty'),
   wordError: $('word-error'), wordRefresh: $('word-refresh'), wordCancel: $('word-cancel'), wordOpen: $('word-open'),
+  tabs: [...document.querySelectorAll('.ribbon-tabs [role="tab"]')], slMode: $('sl-mode'), slDirty: $('sl-dirty'),
+  slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'),
   modeDialog: $('mode-dialog'), modePick: $('mode-pick'), modeFile: $('mode-file'), modeFolder: $('mode-folder'),
@@ -313,7 +315,47 @@ function updateSummary() {
  */
 function changeSelection(next) {
   state.selected = next;
-  state.dirty = true;
+  setDirty(true);
+}
+
+/**
+ * Record whether the session has unsaved changes and show it in the status line.
+ * @param {boolean} value True when there are unsaved changes.
+ */
+function setDirty(value) {
+  state.dirty = value;
+  el.slDirty.hidden = !value;
+}
+
+/** localStorage key of the open ribbon tab ('' = folded). */
+const RIBBON_KEY = 'dlg.ribbonTab';
+
+/**
+ * Open one ribbon tab's group of controls, or fold the ribbon.
+ * @param {string} name 'session', 'mode', 'settings', or '' to fold.
+ */
+function openTab(name) {
+  for (const tab of el.tabs) {
+    const on = tab.dataset.pane === name;
+    tab.setAttribute('aria-selected', String(on));
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+  }
+  try {
+    localStorage.setItem(RIBBON_KEY, name);
+  } catch {
+    // Storage can be off (private mode); the tab then just isn't remembered.
+  }
+}
+
+/** Open the tab that was open last time (folded on the first visit). */
+function restoreTab() {
+  let name = '';
+  try {
+    name = localStorage.getItem(RIBBON_KEY) || '';
+  } catch {
+    // see openTab
+  }
+  openTab(el.tabs.some((t) => t.dataset.pane === name) ? name : '');
 }
 
 /** Build the column headers (after the select-all checkbox), each with a filter button. */
@@ -514,8 +556,7 @@ function libraryKind(folder) {
 function renderCurrent() {
   const text = currentLabel(state.sessionName, state.configurationName);
   // Say where a session outside the user's library lives: plain Save puts a copy in My sessions.
-  el.current.textContent = text ? text + LIBRARY_TAGS[state.sessionKind] : text;
-  el.current.hidden = !text;
+  el.current.textContent = text ? text + LIBRARY_TAGS[state.sessionKind] : '—';
 }
 
 /** Fetch the user's library (used to ask before overwriting a session on save). */
@@ -577,7 +618,7 @@ async function saveSession(folder = '') {
     state.sessionPath = saved.path;
     state.configurationName = saved.configuration_name;
     el.configName.value = saved.configuration_name;
-    state.dirty = false;
+    setDirty(false);
     renderCurrent();
     await refreshSessions();
     const n = saved.selected_ids.length;
@@ -601,7 +642,7 @@ function applySession(session, kind, path) {
   state.sessionPath = path;
   state.configurationName = session.configuration_name;
   state.userValues = session.user_values;
-  state.dirty = false;
+  setDirty(false);
   el.sessionName.value = session.name;
   el.configName.value = session.configuration_name;
   useSuggestedName(); // a loaded session brings its own name
@@ -652,7 +693,7 @@ async function openDocument(path, word = false) {
     state.sessionKind = 'user';
     state.sessionPath = '';
     state.configurationName = doc.configuration_name;
-    state.dirty = false;
+    setDirty(false);
     el.sessionName.value = doc.session_name;
     el.configName.value = doc.configuration_name;
     el.fileName.value = doc.file_name.replace(/\.docx$/i, '');
@@ -854,6 +895,8 @@ function renderDocument() {
   const doc = state.document;
   el.docRow.hidden = !doc;
   el.exportNewBtn.hidden = !doc;
+  el.slDoc.textContent = doc ? `${doc.file_name}${doc.word ? ' (in Word)' : ''}` : '—';
+  el.slDoc.title = doc ? doc.path : '';
   if (!doc) {
     el.exportBtn.textContent = 'Export Word document';
     el.exportBtn.title = '';
@@ -1554,6 +1597,10 @@ async function loadModes() {
 function renderModes() {
   const modes = state.modes;
   el.modeBox.hidden = !modes || !modes.modes_dir;
+  el.modeNone.hidden = !el.modeBox.hidden;
+  el.slMode.textContent = modes?.active || 'No mode';
+  el.slMode.classList.toggle('invalid', Boolean(modes?.warning));
+  el.slMode.title = modes?.warning || '';
   if (!modes) return;
   state.libraryDirs = { user: modes.sessions_dir, global: modes.global_sessions_dir };
   const options = [new Option('No mode', '')];
@@ -2500,7 +2547,7 @@ async function exitTool() {
     showStatus(err.message, 'error');
     return;
   }
-  state.dirty = false; // nothing to protect any more; skip the "leave page?" prompt
+  setDirty(false); // nothing to protect any more; skip the "leave page?" prompt
   closeFilter(false);
   if (el.browse.open) el.browse.close();
   for (const node of document.body.children) {
@@ -2514,6 +2561,10 @@ async function exitTool() {
 /** Wire up all event handlers. */
 function bindEvents() {
   el.exitBtn.addEventListener('click', exitTool);
+  for (const tab of el.tabs) {
+    // A second click on the open tab folds the ribbon away.
+    tab.addEventListener('click', () => openTab(tab.getAttribute('aria-selected') === 'true' ? '' : tab.dataset.pane));
+  }
   bindFilterEvents();
   bindSettingsEvents();
   bindLibraryEvents();
@@ -2543,7 +2594,7 @@ function bindEvents() {
     if (!e.target.classList.contains('cell-input')) return;
     const id = e.target.closest('tr').dataset.id;
     state.userValues = setUserValue(state.userValues, id, e.target.dataset.column, e.target.value);
-    state.dirty = true;
+    setDirty(true);
   });
   // Clicking anywhere on a row toggles it; the checkbox's own click is handled by 'change'.
   // Clicking a value cell of an unselected row selects the row and starts editing instead.
@@ -2584,7 +2635,7 @@ function bindEvents() {
   el.openFolder.addEventListener('click', () => openExported(true));
   el.sessionName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSession(); });
   el.configName.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSession(); });
-  el.configName.addEventListener('input', () => { state.dirty = true; suggestName(); });
+  el.configName.addEventListener('input', () => { setDirty(true); suggestName(); });
   el.sessionName.addEventListener('input', suggestName);
   el.fileName.addEventListener('input', () => {
     // Any typing, including deleting the last character, keeps the user's text. Refilling the
@@ -2625,7 +2676,8 @@ async function loadItems() {
   const word = data.layout
     ? `${warn}Word table: ${data.layout} (${data.word_columns.length} columns)`
     : 'Word table: automatic (all columns)';
-  el.source.textContent = `Database: ${data.source} · ${word}`;
+  const date = data.database_modified ? ` (${data.database_modified})` : '';
+  el.source.textContent = `Database: ${data.source}${date} · ${word}`;
   el.source.title = [`Columns in the Word table: ${data.word_columns.join(', ')}`,
     ...state.layoutWarnings.map((w) => `⚠ ${w}`)].join('\n');
   renderHeader();
@@ -2647,6 +2699,7 @@ async function showInfo() {
 /** Load items and sessions, then show the page. */
 async function init() {
   bindEvents();
+  restoreTab();
   suggestName();
   showInfo(); // not awaited: the header text is cosmetic
   // Settings first and independently: if the database path is wrong, they are how to fix it.
@@ -2658,7 +2711,7 @@ async function init() {
     else if (state.layoutWarnings.length) showStatus(layoutWarningText(state.layoutWarnings), 'warn');
   } catch (err) {
     showStatus(`${err.message} – check the item database in Settings.`, 'error');
-    el.settings.open = true;
+    openTab('settings');
     updateSummary();
   }
   try {

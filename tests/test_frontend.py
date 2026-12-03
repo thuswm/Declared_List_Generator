@@ -106,3 +106,18 @@ def test_layout_editor_markup(tmp_path: Path) -> None:
                     "le-preview-block"):
         assert f'id="{element}"' in html, element
         assert f"$('{element}')" in js, element
+
+
+def test_ribbon_tabs_and_status_line_markup(tmp_path: Path) -> None:
+    """Three ribbon tabs control their panes (all folded at first); the status line elements exist."""
+    client = TestClient(create_app(Config(sessions_dir=tmp_path)))
+    html = client.get("/").text
+    js = client.get("/app.js").text
+    for name in ("session", "mode", "settings"):
+        assert f'id="tab-{name}"' in html and f'aria-controls="pane-{name}"' in html, name
+        pane = html[html.index(f'id="pane-{name}"'):]
+        assert " hidden>" in pane[:pane.index(">") + 1], name
+    for element in ("sl-mode", "sl-dirty", "sl-doc", "current", "source", "mode-none"):
+        assert f'id="{element}"' in html, element
+        assert f"$('{element}')" in js, element
+    assert "<details" not in html  # Settings is a ribbon pane now, not a folding panel

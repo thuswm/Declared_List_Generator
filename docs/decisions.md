@@ -3,6 +3,18 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Ribbon shell (0.11.0 step 1)
+- Header: title, version, tabs `Session | Mode | Settings` (`role="tab"`, each controls a `pane-…` section in `main`), *Exit*, and a status line: *Mode* (red with the reason when the selected mode is not used), *Session* (name, configuration, library tag, ● for unsaved changes), *Document* (file name, path as tooltip), and the database line with the file's date. One pane open at a time; clicking the open tab folds it. The open tab is kept in `localStorage` (`dlg.ribbonTab`); the first visit starts folded. If the items cannot be loaded, the Settings tab opens (it used to be the `<details>` panel opening).
+- The mode picker moved from the header into the Mode pane. Without a modes folder the pane says how to get modes.
+- `state.dirty` is now set only through `setDirty()`, which also shows or hides the ● marker. `currentLabel` no longer starts with "Session:" because the status line has that label.
+- The item table's height follows the window (`max(20rem, 100vh − 17rem)` instead of 62vh), so folding the ribbon gives the space to the table.
+- Checked in headless Firefox: tabs open, switch and fold; switching to the Example mode updates the status line; selecting an item shows ●, saving clears it and shows the session name; after a reload the last tab is open again.
+
+## 2026-12-03 – Plan for 0.11.0 (approved)
+- User's 0.10.0 feedback: Settings and mode settings overlap; the page is cluttered. Rule: **Settings** = how the user works with the tool (folders, warnings), **Mode** = how the document is built (database, template, layout, inputs; *No mode* = the personal setup, edited the same way), **Session** = this declared list (name, configuration, document, selection, values, its mode).
+- User's choices: two releases, GUI first (0.11.0), coded input cells next (0.12.0, sketch in the backlog); a slim ribbon with tabs Session | Mode | Settings that fold, plus an always-visible status line.
+- The user's reference snapshots were deleted from the working folder at the user's request (never committed). Code and docs stay generic: no standard or document names.
+
 ## 2026-12-02 – Release 0.10.0
 - The example mode now has a layout of its own (version 2), generated with DLG's import from `data/layout_example.xlsx`, with *Designation* changed to the combined cell Name + Description to show that feature; its `table_layout_file`/`sheet` are empty (the mode layout replaces them). The example layout sheet stays for *No mode* and as import source.
 - The WYSIWYG idea leaves the backlog (done); editor follow-ups (undo, copy between modes, drag widths, …) are listed there instead.
