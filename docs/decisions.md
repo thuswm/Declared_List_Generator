@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Release 0.11.0
+- Released as a pre-release like the earlier ones; the 0.11.0 checks are in `PLAN.md`, with a note that the older check lists' *Edit modes…* / Settings fields are now in the Mode tab.
+- If the items cannot be loaded at start-up, the **Mode** tab opens (it has *Your own setup…* with the database fields), not Settings.
+- The mode editor dialog keeps its title *Edit modes* (its list still switches between mode files).
+
 ## 2026-12-03 – Session tab (0.11.0 step 4)
 - The Session pane already held name, configuration, save/library and document buttons since step 1. New: a **Stored in** line with the session's file (*not saved yet* before the first save and after opening a document).
 - Loading a session saved in another mode (or without one) still shows the notice, now with a **Switch to mode "X"** / **Switch to No mode** button in the status bar (`showStatus(text, kind, action)`; the button goes away with the next message). It switches the mode and then **applies the same session again**, so items only that mode's database has are selected after all, and the session is not marked as changed. No button if the mode file is missing or cannot be used, or without a modes folder.

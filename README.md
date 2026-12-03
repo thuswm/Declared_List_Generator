@@ -124,18 +124,20 @@ are appended to an existing file with their defaults, so you can see and change 
 
 A **mode** is the shared setup for one kind of declared list, so a team does
 not have to set it up by hand: item database, ID column, Word template, table
-layout file and sheet, session library folders, and for each input (✎)
-column its options and default value. Each mode is a
+layout file and sheet, session library folders, table font size, the text for
+empty input cells, and for each input (✎) column its options and default value. Each mode is a
 JSON file (`<name>.json`) in the **modes folder** (Settings → *Modes folder*,
 e.g. on a network drive).
 
-- Once a modes folder is set, the page header shows **Mode** with *No mode*
+- Once a modes folder is set, the **Mode** tab shows a picker with *No mode*
   and the modes in the folder. Choosing one reloads the items and the session
   library from its database and folders; the choice is saved in your
-  `config.toml`. The Settings panel then names what the mode sets; the values
-  shown there stay your own and apply where the mode leaves a field empty,
-  and with *No mode*.
-- **Edit modes…** opens the editor: pick a mode or *New mode*, fill in what
+  `config.toml`. The tab's summary shows what builds the document now and,
+  for each value, whether it comes from the mode or is your own. Your own
+  setup (*Your own setup…*) applies where the mode leaves a field empty, and
+  with *No mode*.
+- **Edit mode…** (the mode in use) and **New mode…** open the editor (its
+  *Mode* list switches to another mode file): fill in what
   it should set (empty = each user's own setting), **Read input columns** to
   list the input columns of its database and layout, and give each one
   options (one per line), *Only these* (a drop-down) and a default. **Save**,
@@ -144,12 +146,13 @@ e.g. on a network drive).
   full paths.
 - A mode that names an item database but no layout file uses the layout
   sheet of that database (or the automatic table), not your own layout file.
-  Output folder, table font size, *Empty input cells* and the age warning
-  are always your own.
+  A mode can set the **table font size** (0 = the template's) and **Empty
+  input cells** (write a text, or leave empty); left empty they are your own.
+  Output folder and the age warning are always your own (Settings).
 - A mode file that is missing or broken does not stop DLG: your own settings
   are used, and a warning says why.
 - **Try it:** set *Modes folder* to the project's `modes` folder and choose
-  **Example** in the header. It uses the example database and template with a
+  **Example** in the Mode tab. It uses the example database and template with a
   two-level table layout made in DLG (*Designation* combines Name and
   Description); *Checked by* becomes a drop-down (default *Ann*) and *Serial
   number* offers a suggestion.
@@ -163,12 +166,14 @@ e.g. on a network drive).
   another mode) is kept, but shown in red with a ⚠ entry in the drop-down;
   choose a listed value to fix it.
 - Saved sessions record the mode in use. Loading a session saved with
-  another mode (or without one) shows a notice.
+  another mode (or without one) shows a notice with a **Switch to mode "X"**
+  button: it switches the mode and loads the session again, so items only
+  that mode's database has are selected too.
 
 ### Table layout editor
 
 A mode can hold its own **Word table layout**, made in DLG instead of an
-Excel layout sheet: *Edit modes…* → **Edit table layout…** opens a large
+Excel layout sheet: *Edit mode…* → **Edit table layout…** opens a large
 view. A mode's layout wins over any layout file or sheet; without a mode
 (or in a mode without a layout) the Excel layout sheet works as before.
 
@@ -198,14 +203,32 @@ view. A mode's layout wins over any layout file or sheet; without a mode
 
 ## Using it
 
-**Settings** (collapsible panel at the top): choose the **Item database**
-(.xlsx), **Word template** (.docx), **Table layout** (.xlsx, optional) and
-**Output folder** with **Browse…**, set the **ID column**, **Layout sheet** and
+**The page:** at the top, three tabs open a group of controls each; click
+the open tab again to fold it away, so the item table gets the space (the
+open tab is remembered). Below them a **status line** always shows the mode,
+the session (● = unsaved changes), the document being edited and the item
+database with its date.
+
+- **Session** – this declared list: name, configuration, save, the session
+  library, opening and reviewing documents (see below), and *Stored in*: the
+  session's file.
+- **Mode** – what builds the document: the mode (if a modes folder is set),
+  a summary of the database, ID column, template, Word table, font size,
+  empty input cells and input columns in use, and the buttons *Edit mode…*,
+  *New mode…* and **Your own setup…**.
+- **Settings** – how you work with DLG: *Modes folder*, *My sessions* and
+  *Shared library* folders, *Output folder* and *Database age warning*;
+  **Save settings**.
+
+**Your own setup…** (Mode tab): choose the **Item database**
+(.xlsx), **Word template** (.docx) and **Table layout** (.xlsx, optional)
+with **Browse…**, set the **ID column**, **Layout sheet** and
 **Table font size**, choose whether **Empty input cells** get a text such as
-`TBD`, and **Save settings**. They are written to your configuration file and take effect
-immediately: the new database is loaded, and selected items that are not in it
-are deselected. If the database cannot be loaded at start-up, the panel opens
-by itself so the path or ID column can be fixed. The **ID column** is a pick
+`TBD`, and **Save**. Like the Settings, they are written to your configuration
+file and take effect immediately: the new database is loaded, and selected
+items that are not in it are deselected. If the database cannot be loaded at
+start-up, the Mode tab opens and the status bar says what is wrong; fix
+the path or ID column under *Your own setup…* (or in the mode). The **ID column** is a pick
 list of the headers of the database named in *Item database* (also before
 saving); if that file cannot be read, type the name instead. **Open** next to
 a file or the output folder opens the *saved* path in Excel, Word or the file
@@ -232,10 +255,11 @@ browsing only work from the computer running the tool.
    belong to, e.g. `Rig 7, build B`) and **Save** to store the selection as a
    session in My sessions. **Save to…** saves it into a folder you choose
    (the shared library, My sessions or any folder) and asks before replacing
-   a file there. The page header shows the current session and configuration.
+   a file there. The status line shows the current session and configuration;
+   the Session tab shows where it is stored.
    - **Session library…** lists the sessions of a folder: **My sessions**,
-     the **Shared library** (`global_sessions_dir`; **Change folder…** sets
-     it) or any **Other folder**. Search by name, configuration or file, sort
+     the **Shared library** (`global_sessions_dir`; **Change folder…** or
+     Settings set it) or any **Other folder**. Search by name, configuration or file, sort
      by clicking a column header, and **Load** or **Delete** the selected session.
      Dates are shown as `YYYY-MM-DD HH:MM` (local time), whatever the browser language.
    - **Open document…** reads an exported declared list document back in:
@@ -243,7 +267,7 @@ browsing only work from the computer running the tool.
      typed values (cells holding the *Empty input cells* text such as `TBD`
      count as empty), and the configuration and session name recorded at
      export fill the fields. Items no longer in the database are listed and
-     skipped. The Session panel then shows **Editing: <file>** (hover for the
+     skipped. The Session tab then shows **Editing: <file>** (hover for the
      path and export date); **Close document** stops working on it (the
      selection stays). Saving asks before replacing a session with the
      recorded name. Documents from before 0.7.0 open too (found by the ID
@@ -353,11 +377,11 @@ template). Without a layout sheet (below), the table has one repeating
 header row and exactly the shown (non-`#`) columns of the item database; column
 widths follow the length of their content.
 
-The table's font size can be set in Settings → *Table font size* (pt; empty or
+The table's font size can be set in *Your own setup…* (Mode tab) → *Table font size*, or by the mode (pt; empty or
 0 keeps the template's size and spacing). With a size set, the table cells are
 also made compact: no space before/after paragraphs, single line spacing.
 
-With Settings → *Empty input cells* → **Write** ticked, every cell of an input
+With *Your own setup…* → *Empty input cells* → **Write** ticked (or a mode that sets it), every cell of an input
 (`*`) column that was left empty is written as the given text (default `TBD`),
 so missing input stands out in the document. Empty database values and blank
 layout columns stay empty. The values typed in the tool are not changed.
@@ -375,7 +399,7 @@ a layout made in DLG's own editor instead (see *Table layout editor*); the
 sheet keeps working without a mode, and **Import from Excel** takes it over.
 Draws a multi-level table header
 with merged cells. By default it is a sheet called `Word layout` in the item
-database workbook; Settings → *Table layout* / *Layout sheet* can point to
+database workbook; *Your own setup…* → *Table layout* / *Layout sheet* can point to
 another `.xlsx` and sheet. Example: `data/layout_example.xlsx` (written by
 `tools/make_examples.py`). **How the layout maps to Word** (width scaling, row
 heights, alignment, what is ignored) is explained in the
@@ -461,7 +485,7 @@ sheet as the Word table's (*Table font size*) to judge the proportions.
   *Database age warning*, default 3 days), a red-edged banner says so ("Item
   database last updated 2026-11-24 14:46, 5 days ago …") and the export
   summary repeats it. Exporting still works. The age is the file's
-  last-modified time; Settings shows it next to the *Item database* path.
+  last-modified time; the status line and the Mode tab show it.
 
 - After an export, **Open document** opens it in the program registered for
   `.docx` (normally Word) and **Open folder** shows it in its folder (on

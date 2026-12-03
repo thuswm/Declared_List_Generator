@@ -2868,8 +2868,8 @@ async function init() {
     if (state.modes?.warning) showStatus(state.modes.warning, 'warn');
     else if (state.layoutWarnings.length) showStatus(layoutWarningText(state.layoutWarnings), 'warn');
   } catch (err) {
-    showStatus(`${err.message} – check the item database in Settings.`, 'error');
-    openTab('settings');
+    showStatus(`${err.message} – check the item database: Mode tab → Your own setup… (or the mode in use).`, 'error');
+    openTab('mode');
     updateSummary();
   }
   try {

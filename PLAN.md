@@ -4,19 +4,22 @@ Keep this file short (about one screen). Details live elsewhere:
 [decisions](docs/decisions.md) · [backlog](docs/backlog.md) · [changelog](CHANGELOG.md) · [archive](docs/archive/) · [README](README.md)
 
 ## Status
-- **Released:** `v0.10.0` (2026-12-02, pre-release) – table layout editor; the layout is saved in the mode file. Plan: [docs/archive/release-0.10.0-plan.md](docs/archive/release-0.10.0-plan.md).
-- Earlier: `v0.9.0` (modes, combined cells, drop-downs), `v0.8.0` (documents open in Word), `v0.7.1`, `v0.7.0`, `v0.6.0`, `v0.5.0` – pre-releases; `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
-- **Open checks:** the three lists below (0.8.0 needs real Word); older ones (0.7.1, 0.7.0, …) in the [backlog](docs/backlog.md). *Open folder* confirmed working (2026-12-02).
-- **Next step:** 0.11.0 step 5 (release: README, CHANGELOG, version, tag, checks, push).
+- **Released:** `v0.11.0` (2026-12-03, pre-release) – ribbon with Session / Mode / Settings tabs and a status line; a mode can set font size and empty-cell text. Plan: [docs/archive/release-0.11.0-plan.md](docs/archive/release-0.11.0-plan.md).
+- Earlier: `v0.10.0` (table layout editor), `v0.9.0` (modes, combined cells, drop-downs), `v0.8.0` (documents open in Word), `v0.7.1`, `v0.7.0`, `v0.6.0`, `v0.5.0` – pre-releases; `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
+- **Open checks:** the four lists below (0.8.0 needs real Word); older ones (0.7.1, 0.7.0, …) in the [backlog](docs/backlog.md). *Open folder* confirmed working (2026-12-02).
+- **Next step:** plan 0.12.0 (coded input cells, sketch in the [backlog](docs/backlog.md)) – needs your answers there (full code value examples) and the code lists again (the snapshots were deleted); then your Windows results.
 
-## Release 0.11.0 – plan: ribbon and a clear Settings / Mode / Session split (approved 2026-12-03)
-From your 0.10.0 notes: Settings and mode settings overlap, and the page is cluttered. Your choices (2026-12-03): GUI first, coded cells next (0.12.0, [backlog](docs/backlog.md)); a slim ribbon with **tabs** and a status line that is always visible. Rule: **Settings** = how *you* use the tool, **Mode** = how the *document* is built, **Session** = *this* declared list. Each step: implement → test (pytest, JS tests, headless Firefox) → tick → `docs/decisions.md`.
-1. [x] **Ribbon shell:** the header becomes `[Session] [Mode] [Settings]` tabs plus a status line (*Mode: … · Session: … (unsaved ●) · Document: … · database date*) and *Exit*. A tab click opens its group under the tabs, and a second click folds it. The open tab is remembered in the browser. The search/selection/export bar and the item table stay below, so the table gets the freed space. Controls only move; their behaviour stays the same.
-2. [x] **Settings tab = general only:** modes folder, output folder, database age warning, and the session folders (*My sessions*, *Shared library*; today only in the library dialog). *Save settings* as now.
-3. [x] **Mode tab = everything that builds the document:** mode picker; a short summary of what is in use (database + date, ID column, template, table layout, input columns); *Edit mode…*, *New…*, *Save as…*, *Edit table layout…*. **No mode** works the same way: *Edit…* opens the same editor for your personal setup (database, ID column, template, layout file/sheet) that lives in `config.toml` today. Table font size and *Empty input cells* text move here too, and a mode can set them (mode file stays readable by 0.10.0; to be checked).
-4. [x] **Session tab = this declared list:** name, configuration, *Save* / *Save to…* / *Library…*, *Open document…* / *Open from Word…* / *Review…* / *Close document*, and where the session or document is stored. A session already records its mode. Loading one saved in another mode now offers **Switch to mode 'X'** instead of only a notice.
-5. [ ] **Release:** README (new layout, screenshot text), CHANGELOG, version 0.11.0, tag, archive this plan, add your checks here, push.
-
+## Your checks on Windows (0.11.0)
+Checked here in a headless Firefox. First: on `main`, `git pull`, `.venv\Scripts\pip install -e ".[dev]"`, `start_dlg.bat`; header shows v0.11.0. **Note for the older lists below:** since 0.11.0 the mode picker and *Edit mode…* are in the **Mode** tab, and database / template / layout / font size / empty input cells are under Mode → **Your own setup…** (not in Settings).
+- [ ] Ribbon: *Session* / *Mode* / *Settings* open and switch; clicking the open tab folds it; after F5 the last tab is open again; the item table gets taller when folded.
+- [ ] Status line: mode, session (● after a change, gone after *Save*), document (after *Open document…*), database with its date.
+- [ ] Settings shows only modes folder, My sessions, Shared library, output folder, age warning. Change *Shared library* there → the session library uses it (and *Change folder…* in the library updates the field).
+- [ ] Mode tab with **Example**: the summary says `mode "Example"` for database, template, Word table; `your own` for font size and empty input cells. With *No mode*: all `your own`.
+- [ ] *Your own setup…*: change the font size, *Save* → dialog closes, summary and export use it.
+- [ ] *Edit mode…* on your own mode: set *Table font size* and *Empty input cells* = *Write the text below* + a text; *Save* → summary says `mode "…"`; export → Word has that size and text. The mode file still opens in DLG 0.10.0 (optional).
+- [ ] *New mode…* opens the editor on a new mode.
+- [ ] Save a session in a mode, switch to *No mode*, load it → notice with **Switch to mode "…"** → items of that mode's database selected, no ●. Session tab → *Stored in* shows the file.
+- [ ] Is the page less cluttered now? What should move or go? (→ `my_notes.md`)
 
 ## Your checks on Windows (0.10.0)
 Checked here in a headless Firefox. Do the *First* step of the 0.9.0 list first (`git pull` on `main`, `pip install`), header shows v0.10.0.

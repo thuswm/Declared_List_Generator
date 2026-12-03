@@ -829,7 +829,7 @@ def create_app(
 
         Read afresh on every call: the settings can change at runtime, and a
         shared mode file may be edited by someone else. ``cfg`` itself stays
-        the personal settings (what the Settings panel shows and saves).
+        the personal settings (what Settings and *Your own setup…* show and save).
         """
         return effective_settings(cfg).config
 

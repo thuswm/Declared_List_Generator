@@ -2,6 +2,15 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.11.0] – 2026-12-03
+A tidier page with a clear split between Settings, Mode and Session (from the user's 0.10.0 feedback). Checked here in a headless Firefox; not yet tried on Windows.
+- **Ribbon:** three tabs at the top – **Session**, **Mode**, **Settings** – each open a group of controls; clicking the open tab folds it away and the item table gets the space. The open tab is remembered. A **status line** always shows the mode, the session (● = unsaved changes), the document being edited and the item database with its date.
+- **Settings** now holds only how you work with DLG: modes folder, *My sessions* and *Shared library* folders (new here), output folder, database age warning.
+- **Mode** tab: the mode picker, *Edit mode…*, *New mode…*, and a **summary** of what builds the document now (database, ID column, template, Word table, font size, empty input cells, input columns), each marked as coming from the mode or your own. Your own database, template, layout, font size and empty-cell setting moved to **Your own setup…** (used with *No mode* and where the mode leaves a field empty).
+- **Modes can set the table font size and the empty input cells** (write a text, or leave empty). Unset, they are left out of the mode file, so older DLGs read it as before.
+- **Session** tab: *Stored in* shows the session's file. Loading a session saved with another mode offers **Switch to mode "X"**, which also selects the items only that mode's database has.
+- Fix: the export, the empty-cell count, the font hint of *Check Word table…* and opening documents used your own font size and empty-cell text even when a mode was in use (it could not set them before, so nothing changed in practice). Session files unchanged (`schema_version` 3), mode format unchanged.
+
 ## [0.10.0] – 2026-12-02
 The Word table layout can be made in DLG instead of an Excel sheet. Checked here in a headless Firefox; not yet tried on Windows.
 - **Table layout editor** (*Edit modes…* → *Edit table layout…*): a large view to set the Word columns – each a database column, a combined cell (several columns, one per line), an input column or blank, with a relative width – and the header: cell text with line breaks, header levels, merge and split, alignment, rotation (±90°) and row heights. The editable header is the preview; the table's width in cm and any warnings are shown below it.
