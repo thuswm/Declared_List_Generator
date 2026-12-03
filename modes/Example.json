@@ -17,14 +17,16 @@
         "Chris"
       ],
       "only_options": true,
-      "default": "Ann"
+      "default": "Ann",
+      "help": "Who checked the item against the drawing: choose from the list."
     },
     "Serial number": {
       "options": [
         "TBD at installation"
       ],
       "only_options": false,
-      "default": ""
+      "default": "",
+      "help": "The serial number on the item's type plate.\nNot known yet? Write \"TBD at installation\" (offered as a suggestion)."
     }
   },
   "layout": {

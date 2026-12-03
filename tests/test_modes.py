@@ -491,3 +491,22 @@ def test_api_help_image_is_local_only(tmp_path: Path) -> None:
     cfg = Config(sessions_dir=tmp_path / "s", modes_dir=tmp_path / "share" / "modes")
     remote = TestClient(create_app(cfg), client=("192.168.1.20", 50000))
     assert remote.get("/api/modes/help-image", params={"column": "x", "index": 0}).status_code == 403
+
+
+def test_api_browse_lists_image_files(tmp_path: Path) -> None:
+    """The browse dialog can list help images (all image types at once)."""
+    client = _client(tmp_path, "")
+    folder = tmp_path / "pics"
+    folder.mkdir()
+    for name in ("a.png", "b.JPG", "c.svg", "d.txt", "e.xlsx"):
+        (folder / name).write_bytes(b"x")
+    names = [f["name"] for f in client.get("/api/fs", params={"path": str(folder), "ext": "image"}).json()["files"]]
+    assert names == ["a.png", "b.JPG", "c.svg"]
+    assert client.get("/api/fs", params={"path": str(folder), "ext": ".txt"}).status_code == 400
+
+
+def test_example_mode_has_help(tmp_path: Path) -> None:
+    """The example mode shows the help feature (text only: no images in the repository)."""
+    mode = load_mode(ROOT / "modes" / "Example.json")
+    assert mode.inputs["Serial number"].help and mode.inputs["Checked by"].help
+    assert not any(spec.help_images for spec in mode.inputs.values())

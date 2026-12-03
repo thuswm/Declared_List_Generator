@@ -1696,13 +1696,18 @@ def create_app(
         Args:
             path: Folder (or a file inside it); empty for the home folder.
             files: Include files (False when choosing a folder).
-            ext: Extension of the files to list (one of ``BROWSE_EXTENSIONS``).
+            ext: Extension of the files to list (one of ``BROWSE_EXTENSIONS``), or
+                ``image`` for the image types a help image may have.
         """
         ext = ext.lower()
-        if ext not in BROWSE_EXTENSIONS:
+        if ext == "image":
+            extensions = tuple(HELP_IMAGE_TYPES)
+        elif ext in BROWSE_EXTENSIONS:
+            extensions = (ext,)
+        else:
             raise HTTPException(status_code=400, detail=f"Cannot browse for {ext} files.")
         try:
-            return list_folder(path or None, (ext,) if files else ())
+            return list_folder(path or None, extensions if files else ())
         except BrowseError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
 

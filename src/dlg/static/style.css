@@ -231,12 +231,16 @@ td.off-list .cell-input { border-color: var(--danger); color: var(--danger); }
 .mode-note { margin: .25rem 0 .5rem; }
 .mode-dialog { width: min(64rem, calc(100vw - 32px)); }
 .mode-dialog h3 { margin: .75rem 0 .25rem; font-size: 1rem; }
-.mode-inputs-wrap { max-height: 16rem; overflow: auto; }
+.mode-inputs-wrap { max-height: 24rem; overflow: auto; }
 .mode-inputs { width: 100%; border-collapse: collapse; }
 .mode-inputs th, .mode-inputs td { padding: .3rem .4rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-.mode-inputs th { position: sticky; top: 0; background: var(--panel); }
+.mode-inputs th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .mode-inputs textarea { width: 100%; min-width: 12rem; resize: vertical; font: inherit; }
 .mode-inputs input[type="text"] { width: 100%; min-width: 8rem; }
+.mode-inputs td.mode-help-cell { min-width: 16rem; }
+.mode-images { list-style: none; margin: .25rem 0; padding: 0; }
+.mode-images li { display: flex; align-items: center; gap: .4rem; overflow-wrap: anywhere; }
+.mode-images button { padding: 0 .4rem; }
 .mode-inputs .mode-gone { color: var(--muted); font-style: italic; }
 #mode-box select.invalid { border-color: var(--danger); color: var(--danger); }
 

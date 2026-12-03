@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
-  modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl,
+  modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
@@ -451,4 +451,16 @@ test('hasHelp: text or images', () => {
 
 test('helpImageUrl encodes the column', () => {
   assert.equal(helpImageUrl('Size & code', 2), '/api/modes/help-image?column=Size+%26+code&index=2');
+});
+
+test('relativeTo: inside the folder relative, outside unchanged', () => {
+  assert.equal(relativeTo('/share/modes/help/a.png', '/share/modes'), 'help/a.png');
+  assert.equal(relativeTo('/share/modes/help/a.png', '/share/modes/'), 'help/a.png');
+  assert.equal(relativeTo('/share/other/a.png', '/share/modes'), '/share/other/a.png');
+  assert.equal(relativeTo('/share/modes2/a.png', '/share/modes'), '/share/modes2/a.png');
+  assert.equal(relativeTo('/Share/Modes/a.png', '/share/modes'), '/Share/Modes/a.png'); // POSIX: case counts
+  assert.equal(relativeTo('a.png', ''), 'a.png');
+  assert.equal(relativeTo('C:\\Data\\Modes\\help\\a.png', 'c:\\data\\modes'), 'help/a.png');
+  assert.equal(relativeTo('\\\\srv\\share\\modes\\a.png', '\\\\SRV\\share\\modes'), 'a.png');
+  assert.equal(relativeTo('D:\\x\\a.png', 'C:\\data\\modes'), 'D:\\x\\a.png');
 });

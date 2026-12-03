@@ -3,6 +3,13 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Editing help in the mode editor (0.12.0 step 3)
+- The *Input columns* table of the mode editor has a **Help** column: a text box, the list of images (path as stored, ✕ removes it from the help, the file stays) and *Add image…*. The image list lives in the row's `data-images` (JSON); `collectMode` reads text and images from the row, so the stop-gap from step 1 (keeping the old help) is gone. A row with only help counts as "set" and is saved.
+- *Add image…* uses the browse dialog with the new `ext=image` (`/api/fs` lists all help image types at once). The chosen file is stored **relative to the modes folder** when it is inside it (`relativeTo`, logic.js: Windows paths compared ignoring case and slash kind; POSIX paths exactly; always written with `/`), otherwise as the full path. Choosing an image twice adds it once.
+- The example mode got short help texts for *Serial number* and *Checked by*; no images (there are none in the repository).
+- Small fix: the editor's sticky table header sits above the rows (`z-index`), so buttons no longer show through it while scrolling; the input list may be 24rem high.
+- Checked in headless Firefox on the scratch modes: existing help and images shown; a missing image removed; an image added from `help/` stored as `help/size_code.png`; help text edited; *Save* → file has exactly the edited help; the help panel then shows the new text and both images.
+
 ## 2026-12-03 – Help panel (0.12.0 step 2)
 - An input column with help (`hasHelp`: text or images) gets a **ⓘ** button in its header, between the name and the filter ▾. It toggles an `<aside>` **next to the table** (`.table-area` = flex: table + panel, same height limit). The panel is not a dialog, so the table stays usable while it is open. It shows the column name, the text (`pre-line`) and the images (`helpImageUrl`: column + position, never a path).
 - The open help **follows focus**: focusing the input cell of another column *with* help switches the panel to it. A column without help leaves the panel as it is (so a code table stays visible while typing a neighbouring column).

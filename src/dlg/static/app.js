@@ -8,7 +8,7 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl,
+  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
   setRowHeight,
@@ -1947,13 +1947,11 @@ function collectMode() {
   }
   mode.inputs = {};
   for (const tr of el.modeInputs.children) {
-    const options = parseOptions(tr.querySelector('textarea').value);
+    const options = parseOptions(tr.querySelector('textarea.mode-options').value);
     const only = tr.querySelector('input[type="checkbox"]').checked;
     const value = tr.querySelector('input[type="text"]').value.trim();
-    // Help is not edited here yet; keep what the mode file has, so saving does not drop it.
-    const kept = modeEditor.inputs[tr.dataset.column] || {};
-    const help = kept.help || '';
-    const images = kept.help_images || [];
+    const help = tr.querySelector('textarea.mode-help').value.trim();
+    const images = JSON.parse(tr.dataset.images);
     // Rows without any setting are left out, so the file lists only what the mode really sets.
     if (options.length || only || value || help || images.length) {
       mode.inputs[tr.dataset.column] = { options, only_options: only, default: value, help, help_images: images };
@@ -1974,7 +1972,7 @@ function renderModeInputs() {
     if (modeEditor.columns.length && !modeEditor.columns.includes(name)) {
       nameCell.append(make('span', ' (not in the layout)', 'mode-gone'));
     }
-    const options = make('textarea');
+    const options = make('textarea', '', 'mode-options');
     options.rows = Math.min(Math.max(spec.options.length, 2), 6);
     options.value = spec.options.join('\n');
     options.setAttribute('aria-label', `Options for ${name}`);
@@ -1986,15 +1984,59 @@ function renderModeInputs() {
     value.type = 'text';
     value.value = spec.default;
     value.setAttribute('aria-label', `Default for ${name}`);
-    const cells = [nameCell, make('td'), make('td'), make('td')];
+    const cells = [nameCell, make('td'), make('td'), make('td'), make('td', '', 'mode-help-cell')];
     cells[1].append(options);
     cells[2].append(only);
     cells[3].append(value);
+    cells[4].append(...helpEditor(tr, name, spec));
     tr.append(...cells);
     return tr;
   });
   el.modeInputs.replaceChildren(...rows);
   el.modeInputsEmpty.hidden = rows.length > 0;
+}
+
+/**
+ * The Help cell of an input row: the help text and the list of images (kept in `tr.dataset.images`).
+ * @param {HTMLTableRowElement} tr The row (holds the image list).
+ * @param {string} name The input column.
+ * @param {{help?: string, help_images?: string[]}} spec Its settings.
+ * @returns {HTMLElement[]} The cell's contents.
+ */
+function helpEditor(tr, name, spec) {
+  const text = make('textarea', '', 'mode-help');
+  text.rows = 3;
+  text.value = spec.help || '';
+  text.placeholder = 'e.g. what the codes mean';
+  text.setAttribute('aria-label', `Help for ${name}`);
+  const list = make('ul', '', 'mode-images');
+  const draw = (images) => {
+    tr.dataset.images = JSON.stringify(images);
+    list.replaceChildren(...images.map((image, i) => {
+      const li = make('li');
+      const remove = make('button', '✕');
+      remove.type = 'button';
+      remove.title = 'Remove this image from the help (the file stays)';
+      remove.setAttribute('aria-label', `Remove ${image}`);
+      remove.addEventListener('click', () => draw(images.filter((_, k) => k !== i)));
+      li.append(make('span', image, 'path'), remove);
+      return li;
+    }));
+  };
+  draw(spec.help_images || []);
+  const add = make('button', 'Add image…');
+  add.type = 'button';
+  add.title = 'An image inside the modes folder is stored relative to it, so the folder can be shared or moved';
+  add.addEventListener('click', () => openBrowse({
+    title: `Choose a help image for ${name} (.png, .jpg, .gif, .svg, .webp)`, files: true, ext: 'image',
+    start: state.modes?.modes_dir || '',
+    onChoose: (path) => {
+      const image = relativeTo(path, state.modes?.modes_dir || '');
+      const images = JSON.parse(tr.dataset.images);
+      if (!images.includes(image)) draw([...images, image]);
+    },
+  }));
+  return [text, list, add];
 }
 
 /** Ask the server which input columns the mode (as edited) has, and add rows for them. */
@@ -2665,7 +2707,7 @@ function renderBrowseList(listing) {
     frag.append(li);
   }
   if (items.length === 0) {
-    frag.append(make('li', browse.files ? `No folders or ${browse.ext} files here.` : 'No sub-folders here.', 'empty'));
+    frag.append(make('li', browse.files ? `No folders or ${browse.ext === 'image' ? 'image' : browse.ext} files here.` : 'No sub-folders here.', 'empty'));
   }
   el.browseList.replaceChildren(frag);
 }
@@ -2673,7 +2715,7 @@ function renderBrowseList(listing) {
 /** Show what "Select" will pick and enable it accordingly. */
 function updateBrowseChoice() {
   const pick = browse.files ? browse.chosen : browse.path;
-  el.browseChoice.textContent = pick || (browse.files ? `Choose a ${browse.ext} file` : '');
+  el.browseChoice.textContent = pick || (browse.files ? `Choose ${browse.ext === 'image' ? 'an image' : `a ${browse.ext}`} file` : '');
   el.browseSelect.disabled = !pick;
 }
 
