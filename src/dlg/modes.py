@@ -45,7 +45,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from dlg.config import Config
+from dlg.config import Config, empty_input_text_problem, font_size_problem
 from dlg.layout import COMBINE_SEPARATOR, EXCEL_DEFAULT_WIDTH, HeaderCell, LayoutColumn, TableLayout
 from dlg.sessions import WINDOWS_RESERVED_NAMES
 
@@ -70,6 +70,10 @@ PATH_FIELDS = ("items_file", "template_file", "table_layout_file", "sessions_dir
 
 #: Text fields of a mode that override the setting of the same name.
 TEXT_FIELDS = ("id_column", "table_layout_sheet")
+
+#: Fields about how the Word table is written; None (or '' for the text) = the personal setting.
+#: They are left out of the file when not set, and older DLGs ignore them.
+FORMAT_FIELDS = ("table_font_size", "mark_empty_inputs", "empty_input_text")
 
 #: Longest accepted option text and number of options per input column.
 MAX_OPTION_LENGTH = 500
@@ -323,6 +327,11 @@ class Mode(BaseModel):
         table_layout_sheet: Layout sheet name ('' = personal setting).
         sessions_dir: "My sessions" folder ('' = personal setting).
         global_sessions_dir: Shared session library ('' = personal setting).
+        table_font_size: Word table font size in pt, 0 = the template's
+            (None = personal setting).
+        mark_empty_inputs: Write ``empty_input_text`` into empty input cells
+            (None = personal setting).
+        empty_input_text: Text for empty input cells ('' = personal setting).
         inputs: Options and defaults per input column name.
         layout: The Word table layout made in DLG's editor (None = from the
             layout file/sheet as without a mode).
@@ -340,6 +349,9 @@ class Mode(BaseModel):
     table_layout_sheet: str = ""
     sessions_dir: str = ""
     global_sessions_dir: str = ""
+    table_font_size: float | None = None
+    mark_empty_inputs: bool | None = None
+    empty_input_text: str = ""
     inputs: dict[str, InputSpec] = Field(default_factory=dict)
     layout: LayoutSpec | None = None
 
@@ -348,6 +360,39 @@ class Mode(BaseModel):
     def _strip(cls, value: str) -> str:
         """Leading/trailing spaces are typing accidents (and make a field look set)."""
         return value.strip()
+
+    @field_validator("table_font_size")
+    @classmethod
+    def _font_size(cls, value: float | None) -> float | None:
+        """Same rule as the personal setting (0 = the template's font size)."""
+        problem = None if value is None else font_size_problem(value)
+        if problem:
+            raise ValueError(problem)
+        return value
+
+    @field_validator("empty_input_text")
+    @classmethod
+    def _empty_input_text(cls, value: str) -> str:
+        """Same rule as the personal setting, except that '' means "not set"."""
+        value = value.strip()
+        problem = empty_input_text_problem(value) if value else None
+        if problem:
+            raise ValueError(problem)
+        return value
+
+    def sets(self) -> list[str]:
+        """Return the ``Config`` fields this mode replaces.
+
+        Returns:
+            Field names, in a fixed order; ``table_layout_file`` also when the
+            mode's database or own layout brings the layout.
+        """
+        names = [n for n in (*TEXT_FIELDS, *PATH_FIELDS) if getattr(self, n)]
+        if (self.items_file or self.layout is not None) and "table_layout_file" not in names:
+            # The mode's database brings its own layout sheet; a mode layout replaces any.
+            names.append("table_layout_file")
+        names += [n for n in FORMAT_FIELDS if getattr(self, n) not in (None, "")]
+        return names
 
     @field_validator("inputs")
     @classmethod
@@ -501,6 +546,9 @@ def save_mode(mode: Mode, path: Path) -> None:
         ModeError: If the file cannot be written.
     """
     data = mode.model_dump()
+    for name in FORMAT_FIELDS:
+        if data[name] in (None, ""):
+            del data[name]  # not set: the file stays as an older DLG wrote it
     if mode.layout is None:
         del data["layout"]  # and version 1: DLG 0.9.0 can still use the mode
     version = MODE_SCHEMA_VERSION if mode.layout is not None else MODE_SCHEMA_VERSION_NO_LAYOUT
@@ -568,6 +616,9 @@ def apply_mode(personal: Config, mode: Mode, folder: Path) -> Config:
     for name in PATH_FIELDS:
         if getattr(mode, name):
             changes[name] = resolve_path(getattr(mode, name), folder)
+    for name in FORMAT_FIELDS:
+        if getattr(mode, name) not in (None, ""):
+            changes[name] = getattr(mode, name)
     if mode.items_file and not mode.table_layout_file:
         # The personal layout file was made for the personal database, not for the mode's.
         changes["table_layout_file"] = None

@@ -79,63 +79,20 @@
     </section>
 
     <section id="pane-mode" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-mode" hidden>
-      <div id="mode-box" class="row" hidden>
-        <label for="mode-select">Mode</label>
-        <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
-        <button id="mode-edit-btn" type="button" title="Create or change modes">Edit modes…</button>
-      </div>
-      <p id="mode-none" class="muted small">No modes folder is set: DLG uses your own setup below. Choose a modes folder in Settings to use shared modes.</p>
-      <h3 class="pane-title">Your own setup</h3>
-      <p id="mode-note" class="muted small mode-note" hidden></p>
       <div class="row">
-        <label for="items-file">Item database</label>
-        <input id="items-file" type="text" class="wide path" spellcheck="false" placeholder="Full path to the .xlsx file">
-        <button id="items-browse" type="button">Browse…</button>
-        <button type="button" class="open-setting" data-setting="items_file" title="Open the saved item database in Excel">Open</button>
-        <span id="items-date" class="muted small"></span>
+        <span id="mode-box" class="inline" hidden>
+          <label for="mode-select">Mode</label>
+          <select id="mode-select" title="The shared setup in use: database, template, layout, input options"></select>
+        </span>
+        <span id="mode-none" class="muted small">No modes folder is set (Settings), so DLG uses your own setup.</span>
+        <button id="mode-edit-btn" type="button" title="Change the mode in use: database, template, table layout, input columns" hidden>Edit mode…</button>
+        <button id="mode-new-btn" type="button" title="Make a new mode in the modes folder" hidden>New mode…</button>
+        <button id="setup-btn" type="button" title="Your own database, template, layout and table format: used with No mode, and where the mode leaves a field empty">Your own setup…</button>
       </div>
-      <div class="row">
-        <label for="id-column">ID column</label>
-        <input id="id-column" type="text" maxlength="200" spellcheck="false"
-               placeholder="Header of the column with unique item IDs">
-        <select id="id-column-pick" aria-label="ID column" hidden></select>
-        <span id="id-column-hint" class="muted small"></span>
-      </div>
-      <div class="row">
-        <label for="template-file">Word template</label>
-        <input id="template-file" type="text" class="wide path" spellcheck="false"
-               placeholder="Full path to the .docx file with the {{DECLARED_LIST}} paragraph">
-        <button id="template-browse" type="button">Browse…</button>
-        <button type="button" class="open-setting" data-setting="template_file" title="Open the saved Word template in Word">Open</button>
-      </div>
-      <div class="row">
-        <label for="layout-file">Table layout</label>
-        <input id="layout-file" type="text" class="wide path" spellcheck="false"
-               placeholder="Empty: the layout sheet inside the item database">
-        <button id="layout-browse" type="button">Browse…</button>
-        <button type="button" class="open-setting" data-setting="table_layout_file" title="Open the saved layout workbook in Excel (the item database if no layout file is set)">Open</button>
-      </div>
-      <div class="row">
-        <label for="layout-sheet">Layout sheet</label>
-        <input id="layout-sheet" type="text" maxlength="100" spellcheck="false" placeholder="Word layout">
-        <span class="muted small">Without this sheet the Word table gets one header row with all columns.</span>
-      </div>
-      <div class="row">
-        <label for="font-size">Table font size</label>
-        <input id="font-size" type="number" min="0" max="72" step="0.5" class="font-size" placeholder="0">
-        <span class="muted small">pt · 0 or empty = the template's font size</span>
-      </div>
-      <div class="row">
-        <span class="label-like">Empty input cells</span>
-        <label class="inline"><input id="mark-empty" type="checkbox"> Write</label>
-        <input id="empty-text" type="text" maxlength="100" class="font-size" spellcheck="false" placeholder="TBD"
-               aria-label="Text for empty input cells">
-        <span class="muted small">in Word cells of input (*) columns left empty</span>
-      </div>
-      <div class="row">
-        <span class="label-gap"></span>
-        <button id="setup-save" type="button" class="accent">Save</button>
-      </div>
+      <!-- What builds the document now, and whether it comes from the mode or the user's own setup (app.js). -->
+      <table id="in-use" class="in-use" hidden>
+        <tbody id="in-use-rows"></tbody>
+      </table>
     </section>
     <section id="pane-session" class="panel ribbon-pane" role="tabpanel" aria-labelledby="tab-session" hidden>
       <div class="row">
@@ -241,6 +198,62 @@
       <button id="library-delete" type="button" class="danger" disabled>Delete</button>
       <button id="library-close" type="button">Close</button>
       <button id="library-load" type="button" class="accent" disabled>Load</button>
+    </div>
+  </dialog>
+
+  <!-- The user's own document setup (config.toml): used with No mode and where the mode leaves a field empty. -->
+  <dialog id="setup-dialog" class="library-dialog" aria-labelledby="setup-title">
+    <h2 id="setup-title">Your own setup</h2>
+    <p class="muted small">Used with <b>No mode</b>, and for every field the mode in use leaves empty.</p>
+    <p id="mode-note" class="muted small mode-note" hidden></p>
+    <div class="row">
+      <label for="items-file">Item database</label>
+      <input id="items-file" type="text" class="wide path" spellcheck="false" placeholder="Full path to the .xlsx file">
+      <button id="items-browse" type="button">Browse…</button>
+      <button type="button" class="open-setting" data-setting="items_file" title="Open the saved item database in Excel">Open</button>
+      <span id="items-date" class="muted small"></span>
+    </div>
+    <div class="row">
+      <label for="id-column">ID column</label>
+      <input id="id-column" type="text" maxlength="200" spellcheck="false"
+             placeholder="Header of the column with unique item IDs">
+      <select id="id-column-pick" aria-label="ID column" hidden></select>
+      <span id="id-column-hint" class="muted small"></span>
+    </div>
+    <div class="row">
+      <label for="template-file">Word template</label>
+      <input id="template-file" type="text" class="wide path" spellcheck="false"
+             placeholder="Full path to the .docx file with the {{DECLARED_LIST}} paragraph">
+      <button id="template-browse" type="button">Browse…</button>
+      <button type="button" class="open-setting" data-setting="template_file" title="Open the saved Word template in Word">Open</button>
+    </div>
+    <div class="row">
+      <label for="layout-file">Table layout</label>
+      <input id="layout-file" type="text" class="wide path" spellcheck="false"
+             placeholder="Empty: the layout sheet inside the item database">
+      <button id="layout-browse" type="button">Browse…</button>
+      <button type="button" class="open-setting" data-setting="table_layout_file" title="Open the saved layout workbook in Excel (the item database if no layout file is set)">Open</button>
+    </div>
+    <div class="row">
+      <label for="layout-sheet">Layout sheet</label>
+      <input id="layout-sheet" type="text" maxlength="100" spellcheck="false" placeholder="Word layout">
+      <span class="muted small">Without this sheet the Word table gets one header row with all columns.</span>
+    </div>
+    <div class="row">
+      <label for="font-size">Table font size</label>
+      <input id="font-size" type="number" min="0" max="72" step="0.5" class="font-size" placeholder="0">
+      <span class="muted small">pt · 0 or empty = the template's font size</span>
+    </div>
+    <div class="row">
+      <span class="label-like">Empty input cells</span>
+      <label class="inline"><input id="mark-empty" type="checkbox"> Write</label>
+      <input id="empty-text" type="text" maxlength="100" class="font-size" spellcheck="false" placeholder="TBD"
+             aria-label="Text for empty input cells">
+      <span class="muted small">in Word cells of input (*) columns left empty</span>
+    </div>
+    <div class="row browse-actions">
+      <button id="setup-close" type="button">Close</button>
+      <button id="setup-save" type="button" class="accent">Save</button>
     </div>
   </dialog>
 

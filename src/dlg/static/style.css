@@ -57,7 +57,11 @@ input.wide { flex: 1 1 24rem; max-width: 40rem; }
 .statusline .invalid { color: var(--danger); }
 .sl-dirty { color: var(--danger); }
 main .ribbon-pane { padding: .75rem 1rem; }
-.pane-title { font-size: 1rem; margin: .75rem 0 .5rem; }
+/* Mode tab: what builds the document now. */
+.in-use { border-collapse: collapse; margin-top: .25rem; font-size: .92rem; }
+.in-use th, .in-use td { text-align: left; padding: .15rem .9rem .15rem 0; vertical-align: top; overflow-wrap: anywhere; }
+.in-use th { color: var(--muted); font-weight: normal; min-width: 6.5rem; }
+.in-use-mode { color: var(--accent); }
 .stopped { margin: 2rem 1.25rem; }
 .muted { color: var(--muted); }
 .version { font-size: .85rem; }

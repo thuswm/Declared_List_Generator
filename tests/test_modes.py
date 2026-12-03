@@ -366,3 +366,68 @@ def test_example_mode_file_works(tmp_path: Path) -> None:
     assert body["word_columns"][1] == "Name + Description"
     assert body["input_options"]["Checked by"]["default"] == "Ann"
     assert set(body["input_options"]) == {"Checked by", "Serial number"}
+
+
+# ---- 0.11.0: a mode sets font size and empty-cell text --------------------------
+
+def test_format_fields_are_optional_and_left_out_when_unset(tmp_path: Path) -> None:
+    """Unset format fields are not written (the file stays readable as before); set ones round-trip."""
+    path = tmp_path / "M.json"
+    save_mode(Mode(description="d"), path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert not {"table_font_size", "mark_empty_inputs", "empty_input_text"} & data.keys()
+    assert data["schema_version"] == 1
+    save_mode(Mode(table_font_size=0, mark_empty_inputs=False, empty_input_text=" n/a "), path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert (data["table_font_size"], data["mark_empty_inputs"], data["empty_input_text"]) == (0, False, "n/a")
+    loaded = load_mode(path)
+    assert (loaded.table_font_size, loaded.mark_empty_inputs, loaded.empty_input_text) == (0, False, "n/a")
+
+
+@pytest.mark.parametrize(("fields", "fragment"), [
+    ({"table_font_size": 7.3}, "steps of 0.5"),
+    ({"table_font_size": 100}, "Table font size"),
+    ({"empty_input_text": "x" * 101}, "at most 100"),
+])
+def test_format_fields_are_validated(tmp_path: Path, fields: dict, fragment: str) -> None:
+    """The same rules as the personal settings."""
+    with pytest.raises(ModeError, match=fragment):
+        load_mode(_write(tmp_path / "M.json", _mode(**fields)))
+
+
+def test_apply_mode_format_fields(tmp_path: Path) -> None:
+    """Set fields replace the personal ones (0 and False included); unset ones keep them."""
+    personal = Config(table_font_size=9, mark_empty_inputs=True, empty_input_text="TBD")
+    kept = apply_mode(personal, Mode(), tmp_path)
+    assert (kept.table_font_size, kept.mark_empty_inputs, kept.empty_input_text) == (9, True, "TBD")
+    now = apply_mode(personal, Mode(table_font_size=0, mark_empty_inputs=False, empty_input_text="n/a"), tmp_path)
+    assert (now.table_font_size, now.mark_empty_inputs, now.empty_input_text) == (0, False, "n/a")
+    assert Mode(mark_empty_inputs=False, empty_input_text="n/a").sets() == ["mark_empty_inputs", "empty_input_text"]
+
+
+def test_api_modes_report_what_is_in_use(tmp_path: Path) -> None:
+    """GET /api/modes: overrides name the format fields; in_use has the effective setup."""
+    client = _client(tmp_path, "Other")
+    modes = tmp_path / "share" / "modes"
+    _write(modes / "Other.json", _mode(items_file="../data/rig items.xlsx", mark_empty_inputs=True,
+                                       empty_input_text="open"))
+    body = client.get("/api/modes").json()
+    assert {"items_file", "table_layout_file", "mark_empty_inputs", "empty_input_text"} <= set(body["overrides"])
+    assert "table_font_size" not in body["overrides"]
+    in_use = body["in_use"]
+    assert in_use["items_file"].endswith("rig items.xlsx") and in_use["table_layout_file"] == ""
+    assert (in_use["mark_empty_inputs"], in_use["empty_input_text"], in_use["table_font_size"]) == (True, "open", 0)
+
+
+def test_export_uses_the_modes_empty_cell_text(tmp_path: Path) -> None:
+    """The export writes the mode's text into empty input cells, not the personal setting (off)."""
+    from docx import Document
+
+    client = _client(tmp_path, "Other")
+    modes = tmp_path / "share" / "modes"
+    _write(modes / "Other.json", _mode(mark_empty_inputs=True, empty_input_text="open"))
+    r = client.post("/api/export", json={"selected_ids": ["DL-001"], "file_name": "x", "overwrite": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["empty_input_text"] == "open"
+    cells = [c.text for row in Document(r.json()["path"]).tables[-1].rows for c in row.cells]
+    assert "open" in cells

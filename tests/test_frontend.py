@@ -123,8 +123,8 @@ def test_ribbon_tabs_and_status_line_markup(tmp_path: Path) -> None:
     assert "<details" not in html  # Settings is a ribbon pane now, not a folding panel
 
 
-def test_settings_pane_is_general_and_setup_is_in_the_mode_pane(tmp_path: Path) -> None:
-    """Settings holds folders and warnings only; the document setup fields sit in the Mode pane."""
+def test_settings_pane_is_general_and_setup_is_reached_from_the_mode_pane(tmp_path: Path) -> None:
+    """Settings holds folders and warnings only; the Mode pane has the summary and opens the own-setup dialog."""
     client = TestClient(create_app(Config(sessions_dir=tmp_path)))
     html = client.get("/").text
     js = client.get("/app.js").text
@@ -135,9 +135,14 @@ def test_settings_pane_is_general_and_setup_is_in_the_mode_pane(tmp_path: Path) 
 
     for element in ("modes-dir", "sessions-dir", "global-sessions-dir", "output-dir", "db-age-days", "settings-save"):
         assert f'id="{element}"' in pane("settings"), element
+    start = html.index('id="setup-dialog"')
+    setup = html[start:html.index("</dialog>", start)]
     for element in ("items-file", "id-column", "template-file", "layout-file", "layout-sheet", "font-size",
-                    "mark-empty", "empty-text", "mode-note", "setup-save"):
-        assert f'id="{element}"' in pane("mode"), element
+                    "mark-empty", "empty-text", "mode-note", "setup-save", "setup-close"):
+        assert f'id="{element}"' in setup, element
         assert f'id="{element}"' not in pane("settings"), element
-    for element in ("sessions-dir", "sessions-browse", "global-sessions-dir", "global-sessions-browse", "setup-save"):
+    for element in ("in-use", "in-use-rows", "setup-btn", "mode-new-btn", "mode-edit-btn"):
+        assert f'id="{element}"' in pane("mode"), element
+    for element in ("sessions-dir", "sessions-browse", "global-sessions-dir", "global-sessions-browse", "setup-save",
+                    "setup-dialog", "setup-btn", "mode-new-btn", "in-use-rows"):
         assert f"$('{element}')" in js, element

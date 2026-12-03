@@ -46,6 +46,8 @@ const state = {
   modes: null,
   // The active mode's options per input column ({options, only_options, default}); {} without a mode.
   inputOptions: {},
+  // From the last item load, for the Mode tab's summary: {layout, modified, inputs}; null before.
+  itemsInfo: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -86,6 +88,8 @@ const el = {
   wordError: $('word-error'), wordRefresh: $('word-refresh'), wordCancel: $('word-cancel'), wordOpen: $('word-open'),
   tabs: [...document.querySelectorAll('.ribbon-tabs [role="tab"]')], slMode: $('sl-mode'), slDirty: $('sl-dirty'),
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
+  modeNewBtn: $('mode-new-btn'), setupBtn: $('setup-btn'), setupDialog: $('setup-dialog'), setupClose: $('setup-close'),
+  inUse: $('in-use'), inUseRows: $('in-use-rows'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
   sessionsDir: $('sessions-dir'), sessionsBrowse: $('sessions-browse'), sessionsDirNote: $('sessions-dir-note'),
@@ -1189,7 +1193,7 @@ function changeLibraryFolder() {
   const kind = library.kind;
   const field = kind === 'user' ? 'sessions_dir' : 'global_sessions_dir';
   if (kind !== 'other' && state.modes?.overrides.includes(field)) {
-    el.libraryError.textContent = `Mode "${state.modes.active}" sets this folder; change it in Edit modes….`;
+    el.libraryError.textContent = `Mode "${state.modes.active}" sets this folder; change it in the Mode tab (Edit mode…).`;
     el.libraryError.hidden = false;
     return;
   }
@@ -1513,20 +1517,23 @@ async function loadSettings() {
   }
 }
 
-/** Save the settings; reload the items if the database changed. */
+/**
+ * Save the settings; reload the items if the database changed.
+ * @returns {Promise<boolean>} True if the settings were saved (even if the items then failed to load).
+ */
 async function saveSettings() {
   // A number field reports '' both when empty and when its text is not a number ("8,5"
   // in some locales); `badInput` tells them apart, so a typo is not saved as "template font".
   if (el.fontSize.validity.badInput) {
     showStatus('Table font size: enter a number such as 8 or 8.5 (empty = template font).', 'error');
     el.fontSize.focus();
-    return;
+    return false;
   }
   const ageDays = el.dbAgeDays.value === '' ? 0 : Number(el.dbAgeDays.value);
   if (el.dbAgeDays.validity.badInput || !Number.isInteger(ageDays) || ageDays < 0) {
     showStatus('Database age warning: enter a whole number of days (empty or 0 = off).', 'error');
     el.dbAgeDays.focus();
-    return;
+    return false;
   }
   // Settings (general) and the Mode tab's own setup share one save: both are the personal config.toml.
   el.settingsSave.disabled = true;
@@ -1554,7 +1561,7 @@ async function saveSettings() {
     await refreshSessions(); // My sessions may be another folder now
     if (state.savedDatabase === before && state.items.length) {
       showStatus('Settings saved.');
-      return;
+      return true;
     }
     try {
       const dropped = await loadItems();
@@ -1569,13 +1576,17 @@ async function saveSettings() {
     } catch (err) {
       state.items = [];
       state.columns = [];
+      state.itemsInfo = null;
+      renderInUse();
       el.source.textContent = `Database: ${cfg.items_file.split(/[\\/]/).pop()} (not loaded)`;
       renderHeader();
       renderRows();
       showStatus(`Settings saved, but the items cannot be loaded: ${err.message}`, 'error');
     }
+    return true;
   } catch (err) {
     showStatus(err.message, 'error');
+    return false;
   } finally {
     el.settingsSave.disabled = false;
     el.setupSave.disabled = false;
@@ -1594,6 +1605,9 @@ const MODE_FIELDS = [
   ['table_layout_sheet', 'Layout sheet', 'text'],
   ['sessions_dir', 'My sessions', 'folder'],
   ['global_sessions_dir', 'Shared library', 'folder'],
+  ['table_font_size', 'Table font size', 'number'],
+  ['mark_empty_inputs', 'Empty input cells', 'bool'],
+  ['empty_input_text', 'Text for empty cells', 'text'],
 ];
 
 /** Fetch the modes state and show it (header picker, Settings note, library folders). */
@@ -1611,6 +1625,8 @@ function renderModes() {
   const modes = state.modes;
   el.modeBox.hidden = !modes || !modes.modes_dir;
   el.modeNone.hidden = !el.modeBox.hidden;
+  el.modeNewBtn.hidden = el.modeBox.hidden;
+  el.modeEditBtn.hidden = !modes?.active;
   el.slMode.textContent = modes?.active || 'No mode';
   el.slMode.classList.toggle('invalid', Boolean(modes?.warning));
   el.slMode.title = modes?.warning || '';
@@ -1643,6 +1659,44 @@ function renderModes() {
     el.modeNote.textContent = modes.warning;
   }
   el.modeNote.hidden = !el.modeNote.textContent;
+  renderInUse();
+}
+
+/** Last part of a path (either separator), for short display. */
+const baseName = (path) => path.split(/[\\/]/).pop();
+
+/** Fill the Mode tab's summary: what builds the document now, and where each value comes from. */
+function renderInUse() {
+  const now = state.modes?.in_use;
+  el.inUse.hidden = !now;
+  if (!now) return;
+  const sets = (...keys) => keys.some((k) => state.modes.overrides.includes(k));
+  const info = state.itemsInfo;
+  const date = info?.modified ? ` (last updated ${info.modified})` : '';
+  const rows = [
+    ['Item database', baseName(now.items_file) + date, now.items_file, sets('items_file')],
+    ['ID column', now.id_column, '', sets('id_column')],
+    ['Word template', baseName(now.template_file), now.template_file, sets('template_file')],
+    ['Word table', info ? (info.layout || 'automatic: one header row with all columns') : '— (items not loaded)', '',
+      sets('table_layout_file', 'table_layout_sheet')],
+    ['Table font size', now.table_font_size ? `${now.table_font_size} pt` : "the template's", '', sets('table_font_size')],
+    ['Empty input cells', now.mark_empty_inputs ? `write "${now.empty_input_text}"` : 'left empty', '',
+      sets('mark_empty_inputs', 'empty_input_text')],
+    ['Input columns', info ? (info.inputs.join(', ') || 'none') : '—', '',
+      Object.keys(state.inputOptions).length > 0],
+  ];
+  const mode = state.modes.active;
+  el.inUseRows.replaceChildren(...rows.map(([label, value, title, fromMode]) => {
+    const tr = make('tr');
+    const th = make('th', label);
+    th.scope = 'row';
+    const td = make('td', value);
+    if (title) td.title = title;
+    const tag = make('td', fromMode ? `mode "${mode}"` : 'your own', fromMode ? 'in-use-mode' : 'muted');
+    if (label === 'Input columns') tag.textContent = fromMode ? `options from mode "${mode}"` : '';
+    tr.append(th, td, tag);
+    return tr;
+  }));
 }
 
 /** Switch to the mode chosen in the header; reload the items and sessions it brings. */
@@ -1678,6 +1732,8 @@ async function reloadForMode(what) {
   } catch (err) {
     state.items = [];
     state.columns = [];
+    state.itemsInfo = null; // the summary must not show the previous database's table
+    renderInUse();
     renderHeader();
     renderRows();
     showStatus(`${what}: the items cannot be loaded: ${err.message}`, 'error');
@@ -1697,15 +1753,26 @@ function buildModeFields() {
     const id = `mode-f-${key}`;
     const lab = make('label', label);
     lab.htmlFor = id;
-    const input = make('input', '', kind === 'text' ? '' : 'wide path');
+    let input;
+    if (kind === 'bool') {
+      input = make('select');
+      input.append(new Option('Your own setting', ''), new Option('Write the text below', 'true'),
+        new Option('Leave empty', 'false'));
+    } else {
+      const plain = kind === 'text' || kind === 'number';
+      input = make('input', '', plain ? '' : 'wide path');
+      input.type = kind === 'number' ? 'number' : 'text';
+      input.spellcheck = false;
+      input.placeholder = key === 'description' ? 'What this mode is for' : 'Empty: your own setting';
+      if (kind === 'number') Object.assign(input, { min: 0, max: 72, step: 0.5, className: 'font-size' });
+    }
     input.id = id;
-    input.type = 'text';
-    input.spellcheck = false;
     input.dataset.key = key;
-    input.placeholder = key === 'description' ? 'What this mode is for' : 'Empty: your own setting';
+    input.dataset.kind = kind;
     if (key === 'description') input.classList.add('wide');
     row.append(lab, input);
-    if (kind !== 'text') {
+    if (kind === 'number') row.append(make('span', "pt · 0 = the template's font size", 'muted small'));
+    if (kind !== 'text' && kind !== 'number' && kind !== 'bool') {
       const btn = make('button', 'Browse…');
       btn.type = 'button';
       btn.addEventListener('click', () => openBrowse({
@@ -1719,15 +1786,18 @@ function buildModeFields() {
   }
 }
 
-/** Open the mode editor on the mode in use (or a new one). */
-async function openModeEditor() {
+/**
+ * Open the mode editor on the mode in use, or on a new mode.
+ * @param {boolean} [fresh] Start a new mode instead.
+ */
+async function openModeEditor(fresh = false) {
   if (!state.modes?.modes_dir) {
     showStatus('Set the modes folder in Settings first.', 'error');
     return;
   }
   el.modeFolder.textContent = state.modes.modes_dir;
   el.modeDialog.showModal();
-  await editMode(state.modes.active || state.modes.selected || '');
+  await editMode(fresh ? '' : state.modes.active || state.modes.selected || '');
 }
 
 /**
@@ -1756,7 +1826,10 @@ async function editMode(name) {
   el.modePick.replaceChildren(...options);
   el.modePick.value = name;
   el.modeFile.textContent = name ? `${name}.json` : 'not saved yet';
-  for (const input of el.modeFields.querySelectorAll('input')) input.value = mode[input.dataset.key] || '';
+  for (const input of el.modeFields.querySelectorAll('[data-key]')) {
+    const value = mode[input.dataset.key];
+    input.value = value === null || value === undefined ? '' : String(value);
+  }
   el.modeColumnsNote.textContent = '';
   renderModeInputs();
   if (name) readModeColumns(); // fill in the columns the mode's layout has
@@ -1765,7 +1838,13 @@ async function editMode(name) {
 /** Collect the mode from the editor's fields and input rows. */
 function collectMode() {
   const mode = {};
-  for (const input of el.modeFields.querySelectorAll('input')) mode[input.dataset.key] = input.value.trim();
+  for (const input of el.modeFields.querySelectorAll('[data-key]')) {
+    const text = input.value.trim();
+    // Empty number and choice fields mean "your own setting": sent as null.
+    if (input.dataset.kind === 'number') mode[input.dataset.key] = text === '' ? null : Number(text);
+    else if (input.dataset.kind === 'bool') mode[input.dataset.key] = text === '' ? null : text === 'true';
+    else mode[input.dataset.key] = text;
+  }
   mode.inputs = {};
   for (const tr of el.modeInputs.children) {
     const options = parseOptions(tr.querySelector('textarea').value);
@@ -2292,7 +2371,7 @@ function startLayoutFromDatabase() {
   if (layoutEditor.draft && !window.confirm('Replace the current table layout?')) return;
   const columns = layoutEditor.database.map((c) => ({ source: c.name, width: c.name === layoutEditor.idColumn ? 6 : 12 }));
   if (!columns.length) {
-    el.leError.textContent = 'The mode\'s item database could not be read; check its path in Edit modes.';
+    el.leError.textContent = 'The mode\'s item database could not be read; check its path in Edit mode….';
     el.leError.hidden = false;
     return;
   }
@@ -2391,7 +2470,13 @@ function bindModeEvents() {
   buildModeFields();
   bindLayoutEditorEvents();
   el.modeSelect.addEventListener('change', switchMode);
-  el.modeEditBtn.addEventListener('click', openModeEditor);
+  el.modeEditBtn.addEventListener('click', () => openModeEditor());
+  el.modeNewBtn.addEventListener('click', () => openModeEditor(true));
+  el.setupBtn.addEventListener('click', () => {
+    loadSettings(); // show what is saved, not what was typed and closed without saving
+    el.setupDialog.showModal();
+  });
+  el.setupClose.addEventListener('click', () => el.setupDialog.close());
   el.modePick.addEventListener('change', () => editMode(el.modePick.value));
   el.modeColumnsBtn.addEventListener('click', readModeColumns);
   el.modeSave.addEventListener('click', () => saveMode(false));
@@ -2497,7 +2582,9 @@ function chooseBrowse() {
 /** Wire up the settings panel and the browse dialog. */
 function bindSettingsEvents() {
   el.settingsSave.addEventListener('click', saveSettings);
-  el.setupSave.addEventListener('click', saveSettings);
+  el.setupSave.addEventListener('click', async () => {
+    if (await saveSettings()) el.setupDialog.close();
+  });
   for (const btn of document.querySelectorAll('button.open-setting')) {
     btn.addEventListener('click', () => openSetting(btn.dataset.setting));
   }
@@ -2697,6 +2784,11 @@ async function loadItems() {
   if (unknown.length) changeSelection(new Set(known));
   state.layoutWarnings = data.warnings || [];
   state.inputOptions = data.input_options || {};
+  state.itemsInfo = {
+    layout: data.layout, modified: data.database_modified,
+    inputs: data.columns.filter((c) => c.user_input).map((c) => c.name),
+  };
+  renderInUse();
   renderInputLists();
   showDatabaseAge(data.database_warning);
   const warn = state.layoutWarnings.length ? '⚠ ' : '';

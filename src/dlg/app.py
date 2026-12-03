@@ -33,7 +33,7 @@ from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
 from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
-    PATH_FIELDS, TEXT_FIELDS, InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, layout_from_spec,
+    InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, layout_from_spec,
     list_modes, load_mode, mode_path, parse_mode, save_mode, spec_from_layout,
 )
 from dlg.opener import OpenError, Opener, open_path
@@ -173,6 +173,30 @@ class ModeInfo(BaseModel):
     error: str = ""
 
 
+class InUse(BaseModel):
+    """The document setup in use: the personal settings with the active mode on top.
+
+    Attributes:
+        items_file: Item database.
+        id_column: ID column header.
+        template_file: Word template.
+        table_layout_file: Workbook with the layout sheet ('' = the item database).
+        table_layout_sheet: Layout sheet name.
+        table_font_size: Word table font size in pt (0 = template font).
+        mark_empty_inputs: Write ``empty_input_text`` into empty input cells.
+        empty_input_text: Text for empty input cells.
+    """
+
+    items_file: str
+    id_column: str
+    template_file: str
+    table_layout_file: str
+    table_layout_sheet: str
+    table_font_size: float
+    mark_empty_inputs: bool
+    empty_input_text: str
+
+
 class ModesResponse(BaseModel):
     """Response of ``GET /api/modes`` and ``PUT /api/modes/active``.
 
@@ -185,6 +209,7 @@ class ModesResponse(BaseModel):
         overrides: Settings the active mode replaces (``Config`` field names).
         sessions_dir: "My sessions" folder in use (the mode's or the personal one).
         global_sessions_dir: Shared library folder in use ('' if none).
+        in_use: The document setup in use (what the Mode tab summarises).
     """
 
     modes_dir: str
@@ -195,6 +220,7 @@ class ModesResponse(BaseModel):
     overrides: list[str] = Field(default_factory=list)
     sessions_dir: str
     global_sessions_dir: str = ""
+    in_use: InUse | None = None
 
 
 class ActiveModeRequest(BaseModel):
@@ -937,7 +963,7 @@ def create_app(
             cells, weights = layout.cells, layout.widths
             header_rows, source, warnings = layout.header_rows, layout.source, list(layout.warnings)
         try:
-            word_width, word_font = table_page(now.template_file, cfg.table_font_size)
+            word_width, word_font = table_page(now.template_file, now.table_font_size)
         except DocgenError:
             word_width = word_font = None  # the export reports template problems itself
         excel_font = layout.header_font_size if layout else None
@@ -1145,8 +1171,9 @@ def create_app(
         word_keys = layout.column_keys if layout else table.column_names
         input_names = {c.name for c in table.columns if c.user_input}
         inputs = [k for k in word_keys if k is not None and k in input_names]
-        filled, counts = fill_empty_inputs(items, inputs, cfg.empty_input_text)
-        if cfg.mark_empty_inputs:
+        now = current()  # a mode may set the font size and the empty-cell text
+        filled, counts = fill_empty_inputs(items, inputs, now.empty_input_text)
+        if now.mark_empty_inputs:
             items = filled
         info = DocumentInfo(
             version=app.version, session_name=req.session_name.strip(),
@@ -1158,11 +1185,11 @@ def create_app(
             if source is None:
                 generate_declared_list(
                     current().template_file, table.column_names, items, target, req.configuration_name.strip(), layout,
-                    cfg.table_font_size, info,
+                    now.table_font_size, info,
                 )
             else:
                 doc = source.open()
-                previous = replace_items_table(doc, table, items, layout, cfg.table_font_size, info, source.name)
+                previous = replace_items_table(doc, table, items, layout, now.table_font_size, info, source.name)
                 if in_place:
                     backup = source.write(doc)
                 else:
@@ -1187,7 +1214,7 @@ def create_app(
         return ExportResponse(
             path=written, file_name=name, count=len(items), warnings=layout.warnings if layout else [],
             empty_inputs={k: n for k, n in counts.items() if n},
-            empty_input_text=cfg.empty_input_text if cfg.mark_empty_inputs else "",
+            empty_input_text=now.empty_input_text if now.mark_empty_inputs else "",
             database_warning=database_age()[1],
             backup=backup, in_word=in_word, notes=notes,
         )
@@ -1207,7 +1234,7 @@ def create_app(
         known = {item.id for item in table.items}
         inputs = [c.name for c in table.columns if c.user_input]
         # The empty-input text was written by DLG, not typed, so it must not come back as a value.
-        placeholder = cfg.empty_input_text.strip()
+        placeholder = current().empty_input_text.strip()
         user_values: dict[str, dict[str, str]] = {}
         for row in doc.rows:
             if row.id not in known or row.id in user_values:
@@ -1447,18 +1474,19 @@ def create_app(
         """Describe the modes folder, the selected and the active mode, and what the mode replaces."""
         settings = effective_settings(cfg)
         now, mode = settings.config, settings.mode
-        overrides: list[str] = []
-        if mode is not None:
-            overrides = [n for n in (*TEXT_FIELDS, *PATH_FIELDS) if getattr(mode, n)]
-            if (mode.items_file or mode.layout is not None) and "table_layout_file" not in overrides:
-                # The mode's database brings its own layout sheet; a mode layout replaces any.
-                overrides.append("table_layout_file")
+        overrides = mode.sets() if mode is not None else []
         return ModesResponse(
             modes_dir=str(cfg.modes_dir) if cfg.modes_dir else "", selected=cfg.active_mode,
             active=settings.mode_name, warning=settings.warning,
             modes=[ModeInfo(name=e.name, description=e.description, error=e.error) for e in list_modes(cfg.modes_dir)],
             overrides=overrides, sessions_dir=str(now.sessions_dir),
             global_sessions_dir=str(now.global_sessions_dir) if now.global_sessions_dir else "",
+            in_use=InUse(
+                items_file=str(now.items_file), id_column=now.id_column, template_file=str(now.template_file),
+                table_layout_file=str(now.table_layout_file) if now.table_layout_file else "",
+                table_layout_sheet=now.table_layout_sheet, table_font_size=now.table_font_size,
+                mark_empty_inputs=now.mark_empty_inputs, empty_input_text=now.empty_input_text,
+            ),
         )
 
     def modes_folder() -> Path:
