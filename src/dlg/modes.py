@@ -79,6 +79,14 @@ FORMAT_FIELDS = ("table_font_size", "mark_empty_inputs", "empty_input_text")
 MAX_OPTION_LENGTH = 500
 MAX_OPTIONS = 500
 
+#: Longest help text of an input column, and most help images per column.
+MAX_HELP_LENGTH = 5000
+MAX_HELP_IMAGES = 20
+
+#: Image types a help image may have (what browsers show in an ``<img>``).
+HELP_IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                    ".svg": "image/svg+xml", ".webp": "image/webp"}
+
 
 class ModeError(Exception):
     """Raised when a mode file cannot be read, is invalid or cannot be written."""
@@ -94,13 +102,40 @@ class InputSpec(BaseModel):
             options are suggestions and any text may be typed.
         default: Value filled in when an item is selected ('' = none). With
             ``only_options`` it must be one of the options.
+        help: Help shown while the column is filled in, e.g. what its codes
+            mean ('' = none; line breaks kept). Values are not checked against it.
+        help_images: Image files shown with the help (paths as written;
+            relative ones count from the modes folder).
     """
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore")  # older DLGs ignore help, newer fields are ignored here
 
     options: list[str] = Field(default_factory=list, max_length=MAX_OPTIONS)
     only_options: bool = False
     default: str = Field(default="", max_length=MAX_OPTION_LENGTH)
+    help: str = Field(default="", max_length=MAX_HELP_LENGTH)
+    help_images: list[str] = Field(default_factory=list, max_length=MAX_HELP_IMAGES)
+
+    @field_validator("help")
+    @classmethod
+    def _strip_help(cls, value: str) -> str:
+        """Trailing and leading blank space is a typing accident; inner line breaks stay."""
+        return value.strip()
+
+    @field_validator("help_images")
+    @classmethod
+    def _check_images(cls, images: list[str]) -> list[str]:
+        """Stripped, no empties or repeats, and only image types a browser shows."""
+        cleaned: list[str] = []
+        for image in images:
+            text = image.strip()
+            if not text or text in cleaned:
+                continue
+            if Path(text).suffix.lower() not in HELP_IMAGE_TYPES:
+                allowed = ", ".join(sorted(HELP_IMAGE_TYPES))
+                raise ValueError(f"help image '{text}' is not an image file ({allowed})")
+            cleaned.append(text)
+        return cleaned
 
     @field_validator("options")
     @classmethod
@@ -546,6 +581,10 @@ def save_mode(mode: Mode, path: Path) -> None:
         ModeError: If the file cannot be written.
     """
     data = mode.model_dump()
+    for spec in data["inputs"].values():
+        for key in ("help", "help_images"):
+            if not spec[key]:
+                del spec[key]  # no help: the column is written as an older DLG wrote it
     for name in FORMAT_FIELDS:
         if data[name] in (None, ""):
             del data[name]  # not set: the file stays as an older DLG wrote it
@@ -599,6 +638,30 @@ def resolve_path(text: str, folder: Path) -> Path:
     """
     path = Path(text).expanduser()
     return path if path.is_absolute() else folder / path
+
+
+def help_image_path(mode: Mode, folder: Path, column: str, index: int) -> Path:
+    """Return the file of one help image of a mode's input column.
+
+    Only images the mode names can be reached this way, so the server never
+    hands out other files.
+
+    Args:
+        mode: The mode.
+        folder: The mode file's folder (for relative paths).
+        column: The input column's name.
+        index: Position in the column's ``help_images``.
+
+    Returns:
+        The absolute path (not checked for existence).
+
+    Raises:
+        ModeError: If the column has no such image.
+    """
+    spec = mode.inputs.get(column)
+    if spec is None or not 0 <= index < len(spec.help_images):
+        raise ModeError(f"Input column '{column}' has no help image {index + 1}.")
+    return resolve_path(spec.help_images[index], folder)
 
 
 def apply_mode(personal: Config, mode: Mode, folder: Path) -> Config:

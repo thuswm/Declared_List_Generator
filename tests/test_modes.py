@@ -281,7 +281,8 @@ def test_api_mode_editor_round_trip(tmp_path: Path) -> None:
     assert r.json()["path"] == str(tmp_path / "share" / "modes" / "New one.json")
     got = client.get("/api/modes/file", params={"name": "New one"}).json()
     assert got["mode"]["description"] == "D"
-    assert got["mode"]["inputs"]["Checked by"] == {"options": ["Ann", "Bob"], "only_options": True, "default": ""}
+    assert got["mode"]["inputs"]["Checked by"] == {"options": ["Ann", "Bob"], "only_options": True, "default": "",
+                                                   "help": "", "help_images": []}
     assert "kind" not in got["mode"]
     assert client.put("/api/modes/file", json=body).status_code == 409
     assert client.put("/api/modes/file", json={**body, "overwrite": True}).status_code == 200
@@ -348,8 +349,8 @@ def test_api_items_carry_the_modes_input_options(tmp_path: Path) -> None:
     client.put("/api/modes/active", json={"name": "Inputs"})
     options = client.get("/api/items").json()["input_options"]
     assert options == {
-        "Checked by": {"options": ["Ann", "Bob"], "only_options": True, "default": "Ann"},
-        "Serial number": {"options": ["SN-1"], "only_options": False, "default": ""},
+        "Checked by": {"options": ["Ann", "Bob"], "only_options": True, "default": "Ann", "help": "", "help_images": []},
+        "Serial number": {"options": ["SN-1"], "only_options": False, "default": "", "help": "", "help_images": []},
     }
 
 
@@ -431,3 +432,62 @@ def test_export_uses_the_modes_empty_cell_text(tmp_path: Path) -> None:
     assert r.json()["empty_input_text"] == "open"
     cells = [c.text for row in Document(r.json()["path"]).tables[-1].rows for c in row.cells]
     assert "open" in cells
+
+
+# ---- 0.12.0: help for input columns -----------------------------------------------
+
+def test_input_help_is_cleaned_and_left_out_when_empty(tmp_path: Path) -> None:
+    """Help text is stripped, images deduplicated; empty help is not written, so files stay as before."""
+    spec = InputSpec(help="  R: G = one\nL = two  ", help_images=[" help/a.png ", "help/a.png", "", "b.SVG"])
+    assert spec.help == "R: G = one\nL = two" and spec.help_images == ["help/a.png", "b.SVG"]
+    path = tmp_path / "M.json"
+    save_mode(Mode(inputs={"Lot": InputSpec(options=["1"]), "Code": spec}), path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["inputs"]["Lot"] == {"options": ["1"], "only_options": False, "default": ""}
+    assert data["inputs"]["Code"]["help_images"] == ["help/a.png", "b.SVG"]
+    assert load_mode(path).inputs["Code"] == spec
+
+
+@pytest.mark.parametrize(("spec", "fragment"), [
+    ({"help_images": ["notes.txt"]}, "not an image file"),
+    ({"help_images": ["x.exe"]}, "not an image file"),
+    ({"help": "x" * 5001}, "at most 5000"),
+])
+def test_input_help_is_validated(tmp_path: Path, spec: dict, fragment: str) -> None:
+    """Only image files; help text has a limit."""
+    with pytest.raises(ModeError, match=fragment):
+        load_mode(_write(tmp_path / "M.json", _mode(inputs={"Code": spec})))
+
+
+def test_api_help_image_serves_only_the_active_modes_images(tmp_path: Path) -> None:
+    """Images are picked by column and position of the active mode; nothing else can be read."""
+    client = _client(tmp_path, "")
+    modes = tmp_path / "share" / "modes"
+    (modes / "help").mkdir(parents=True)
+    (modes / "help" / "codes.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    (modes / "help" / "table.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    _write(modes / "Help.json", _mode(inputs={
+        "Checked by": {"help": "Who checked it", "help_images": ["help/codes.png", "help/table.svg", "help/gone.png"]},
+    }))
+    url = "/api/modes/help-image"
+    assert client.get(url, params={"column": "Checked by", "index": 0}).status_code == 404  # no mode in use
+    client.put("/api/modes/active", json={"name": "Help"})
+    r = client.get(url, params={"column": "Checked by", "index": 0})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content.endswith(b"fake")
+    r = client.get(url, params={"column": "Checked by", "index": 1})
+    assert r.headers["content-type"].startswith("image/svg+xml")
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert "not found" in client.get(url, params={"column": "Checked by", "index": 2}).json()["detail"]
+    for params in ({"column": "Checked by", "index": 3}, {"column": "Checked by", "index": -1},
+                   {"column": "Other", "index": 0}):
+        assert client.get(url, params=params).status_code == 404, params
+    items = client.get("/api/items").json()["input_options"]["Checked by"]
+    assert items["help"] == "Who checked it" and len(items["help_images"]) == 3
+
+
+def test_api_help_image_is_local_only(tmp_path: Path) -> None:
+    """Like the other mode requests, images are not served to other computers."""
+    _client(tmp_path, "")
+    cfg = Config(sessions_dir=tmp_path / "s", modes_dir=tmp_path / "share" / "modes")
+    remote = TestClient(create_app(cfg), client=("192.168.1.20", 50000))
+    assert remote.get("/api/modes/help-image", params={"column": "x", "index": 0}).status_code == 403

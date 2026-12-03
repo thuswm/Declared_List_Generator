@@ -3,6 +3,12 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Help for input columns in the mode file (0.12.0 step 1)
+- User's decision: no code builder or value checks (too specific and too complex for now). A mode attaches **help** to an input column instead; values stay free text, and a reference number (e.g. an RFA) goes in the same cell. The builder idea is in the backlog.
+- `InputSpec.help` (≤ 5000 characters, stripped, inner line breaks kept) and `help_images` (≤ 20; stripped, no repeats; only `.png .jpg .jpeg .gif .svg .webp`; paths as written, relative ones from the modes folder). Empty help is **left out of the file**, so existing mode files are written unchanged. The mode format version is not raised, because `InputSpec` has ignored unknown fields since 0.9.0. `/api/items` `input_options` carries the help to the page.
+- `GET /api/modes/help-image?column=&index=` (local only) serves an image of the **active** mode by column and position, never by a path, so only files the mode names can be read. Media type from the validated extension, `nosniff`, and `Content-Security-Policy: default-src 'none'` so an SVG cannot run scripts on DLG's address if opened on its own. Missing file → 404 with the path.
+- Until the editor gets its Help column (step 3), it keeps a column's help when the mode is saved, so it is never lost.
+
 ## 2026-12-03 – Local `temp/` folder
 - `temp/` is git-ignored: the user keeps reference material there (the code-table snapshots for 0.12.0). It is never committed, and the material is not named in code or docs.
 

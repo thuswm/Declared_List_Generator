@@ -1889,8 +1889,14 @@ function collectMode() {
     const options = parseOptions(tr.querySelector('textarea').value);
     const only = tr.querySelector('input[type="checkbox"]').checked;
     const value = tr.querySelector('input[type="text"]').value.trim();
+    // Help is not edited here yet; keep what the mode file has, so saving does not drop it.
+    const kept = modeEditor.inputs[tr.dataset.column] || {};
+    const help = kept.help || '';
+    const images = kept.help_images || [];
     // Rows without any setting are left out, so the file lists only what the mode really sets.
-    if (options.length || only || value) mode.inputs[tr.dataset.column] = { options, only_options: only, default: value };
+    if (options.length || only || value || help || images.length) {
+      mode.inputs[tr.dataset.column] = { options, only_options: only, default: value, help, help_images: images };
+    }
   }
   if (modeEditor.layout) mode.layout = modeEditor.layout; // not shown here, but must not be lost on Save
   return mode;
