@@ -95,6 +95,8 @@ button.danger { color: var(--danger); }
 .doc-name { font-weight: 600; overflow-wrap: anywhere; }
 .status.db-age { border-color: var(--danger); border-left-width: 4px; }
 
+.table-area { display: flex; gap: .75rem; align-items: flex-start; margin-top: .5rem; }
+.table-area > .table-wrap { flex: 1 1 auto; min-width: 0; margin-top: 0; }
 .table-wrap { max-height: max(20rem, calc(100vh - 17rem)); overflow: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: .5rem; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .45rem .65rem; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -266,3 +268,22 @@ td.off-list .cell-input { border-color: var(--danger); color: var(--danger); }
 .le-header th { cursor: pointer; user-select: none; white-space: pre-line; }
 .le-header th.le-chosen { outline: 3px solid var(--accent); outline-offset: -3px; }
 .le-header td { cursor: default; }
+
+/* Help of an input column: a panel next to the table that stays open while typing. */
+.help-btn { padding: 0 .35rem; line-height: 1.4; font-size: .85rem; color: var(--accent); }
+.help-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.help-panel {
+  flex: 0 0 min(26rem, 40%); max-height: max(20rem, calc(100vh - 17rem)); overflow: auto;
+  border: 1px solid var(--border); border-radius: 6px; padding: .6rem .75rem; background: var(--panel);
+}
+.help-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.help-head h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.help-head button { padding: .1rem .5rem; }
+.help-text { white-space: pre-line; margin: .5rem 0; overflow-wrap: anywhere; }
+.help-images img { display: block; max-width: 100%; height: auto; margin: .5rem 0; cursor: zoom-in;
+  border: 1px solid var(--border); background: #fff; }
+.help-missing { color: var(--danger); }
+.image-dialog { max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); padding: .5rem; border: 1px solid var(--border);
+  border-radius: 8px; background: #fff; cursor: zoom-out; }
+.image-dialog::backdrop { background: rgb(0 0 0 / .5); }
+.image-dialog img { display: block; max-width: calc(100vw - 56px); max-height: calc(100vh - 56px); }

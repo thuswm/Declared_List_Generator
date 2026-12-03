@@ -3,6 +3,13 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Help panel (0.12.0 step 2)
+- An input column with help (`hasHelp`: text or images) gets a **ⓘ** button in its header, between the name and the filter ▾. It toggles an `<aside>` **next to the table** (`.table-area` = flex: table + panel, same height limit). The panel is not a dialog, so the table stays usable while it is open. It shows the column name, the text (`pre-line`) and the images (`helpImageUrl`: column + position, never a path).
+- The open help **follows focus**: focusing the input cell of another column *with* help switches the panel to it. A column without help leaves the panel as it is (so a code table stays visible while typing a neighbouring column).
+- Click an image → `<dialog>` at full size (click or Esc closes). An image that fails to load becomes "⚠ Image not found: <path as written>".
+- `renderHeader` re-shows the open help after every reload, so switching to a mode without that help closes the panel; switching modes keeps typed values (they are session values).
+- Checked in headless Firefox with a scratch copy of the Example mode with help text and the user's snapshots (from `temp/`, copied only to the scratch folder) plus a missing image: ⓘ on both input columns, panel with text and image, ⚠ for the missing one, stays open while typing, follows focus, full-size view opens and closes, ⓘ toggles, No mode → panel and ⓘ gone.
+
 ## 2026-12-03 – Help for input columns in the mode file (0.12.0 step 1)
 - User's decision: no code builder or value checks (too specific and too complex for now). A mode attaches **help** to an input column instead; values stay free text, and a reference number (e.g. an RFA) goes in the same cell. The builder idea is in the backlog.
 - `InputSpec.help` (≤ 5000 characters, stripped, inner line breaks kept) and `help_images` (≤ 20; stripped, no repeats; only `.png .jpg .jpeg .gif .svg .webp`; paths as written, relative ones from the modes folder). Empty help is **left out of the file**, so existing mode files are written unchanged. The mode format version is not raised, because `InputSpec` has ignored unknown fields since 0.9.0. `/api/items` `input_options` carries the help to the page.

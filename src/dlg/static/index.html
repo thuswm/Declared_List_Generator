@@ -146,19 +146,30 @@
         <button id="open-folder-btn" type="button" hidden>Open folder</button>
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr id="head-row">
-              <th class="check"><input id="select-visible" type="checkbox" aria-label="Select all visible items"></th>
-              <!-- Column headers are added by app.js from the item database. -->
-            </tr>
-          </thead>
-          <tbody id="rows"></tbody>
-        </table>
-        <p id="empty" class="muted" hidden>No items match the current filter.</p>
-        <!-- Suggestion lists of input columns with options from the mode (filled by app.js). -->
-        <div id="input-lists" hidden></div>
+      <!-- The item table, and the help of an input column next to it (stays open while typing). -->
+      <div class="table-area">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr id="head-row">
+                <th class="check"><input id="select-visible" type="checkbox" aria-label="Select all visible items"></th>
+                <!-- Column headers are added by app.js from the item database. -->
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <p id="empty" class="muted" hidden>No items match the current filter.</p>
+          <!-- Suggestion lists of input columns with options from the mode (filled by app.js). -->
+          <div id="input-lists" hidden></div>
+        </div>
+        <aside id="help-panel" class="help-panel" aria-labelledby="help-title" hidden>
+          <div class="help-head">
+            <h3 id="help-title">Help</h3>
+            <button id="help-close" type="button" title="Close the help" aria-label="Close the help">✕</button>
+          </div>
+          <p id="help-text" class="help-text"></p>
+          <div id="help-images" class="help-images"></div>
+        </aside>
       </div>
     </section>
   </main>
@@ -203,6 +214,11 @@
       <button id="library-close" type="button">Close</button>
       <button id="library-load" type="button" class="accent" disabled>Load</button>
     </div>
+  </dialog>
+
+  <!-- A help image at full size; click or Esc closes it. -->
+  <dialog id="image-dialog" class="image-dialog" aria-label="Help image">
+    <img id="image-full" alt="">
   </dialog>
 
   <!-- The user's own document setup (config.toml): used with No mode and where the mode leaves a field empty. -->

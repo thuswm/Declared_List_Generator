@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
-  modeNotice, parseOptions, applyDefaults, offList,
+  modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
@@ -439,4 +439,16 @@ test('setRowHeight pads and trims automatic heights', () => {
   assert.deepEqual(setRowHeight(setRowHeight(grid(), 1, 40), 1, null).row_heights, []);
   assert.deepEqual(insertHeaderRow(setRowHeight(grid(), 1, 40), 0).row_heights, [null, null, 40]);
   assert.deepEqual(removeHeaderRow(setRowHeight(grid(), 1, 40), 0).row_heights, [40]);
+});
+
+test('hasHelp: text or images', () => {
+  assert.equal(hasHelp(undefined), false);
+  assert.equal(hasHelp({ help: '', help_images: [] }), false);
+  assert.equal(hasHelp({ options: ['a'] }), false);
+  assert.equal(hasHelp({ help: 'x' }), true);
+  assert.equal(hasHelp({ help: '', help_images: ['a.png'] }), true);
+});
+
+test('helpImageUrl encodes the column', () => {
+  assert.equal(helpImageUrl('Size & code', 2), '/api/modes/help-image?column=Size+%26+code&index=2');
 });

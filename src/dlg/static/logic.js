@@ -763,3 +763,22 @@ export function setRowHeight(layout, row, height) {
   while (next.row_heights.length && next.row_heights[next.row_heights.length - 1] === null) next.row_heights.pop();
   return next;
 }
+
+/**
+ * Whether a mode gives an input column any help (text or images).
+ * @param {{help?: string, help_images?: string[]}|undefined} spec The column's options from the mode.
+ * @returns {boolean} True if there is something to show.
+ */
+export function hasHelp(spec) {
+  return Boolean(spec?.help || spec?.help_images?.length);
+}
+
+/**
+ * Address of one help image of the active mode (the server picks the file; no path is sent).
+ * @param {string} column The input column.
+ * @param {number} index Position in its help images.
+ * @returns {string} The URL.
+ */
+export function helpImageUrl(column, index) {
+  return `/api/modes/help-image?${new URLSearchParams({ column, index: String(index) })}`;
+}

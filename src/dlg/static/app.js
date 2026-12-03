@@ -8,7 +8,7 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList,
+  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
   setRowHeight,
@@ -48,6 +48,7 @@ const state = {
   inputOptions: {},
   // From the last item load, for the Mode tab's summary: {layout, modified, inputs}; null before.
   itemsInfo: null,
+  helpColumn: '', // input column whose help is shown ('' = panel closed)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -89,7 +90,8 @@ const el = {
   tabs: [...document.querySelectorAll('.ribbon-tabs [role="tab"]')], slMode: $('sl-mode'), slDirty: $('sl-dirty'),
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeNewBtn: $('mode-new-btn'), setupBtn: $('setup-btn'), setupDialog: $('setup-dialog'), setupClose: $('setup-close'),
-  sessionPath: $('session-path'),
+  sessionPath: $('session-path'), helpPanel: $('help-panel'), helpTitle: $('help-title'), helpText: $('help-text'),
+  helpImages: $('help-images'), helpClose: $('help-close'), imageDialog: $('image-dialog'), imageFull: $('image-full'),
   inUse: $('in-use'), inUseRows: $('in-use-rows'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
@@ -391,11 +393,65 @@ function renderHeader() {
       label.append(make('span', ' ✎', 'input-mark'));
       th.title = 'Typed by you for each selected item';
     }
-    inner.append(label, btn);
+    inner.append(label);
+    if (userInput && hasHelp(state.inputOptions[name])) {
+      const help = make('button', 'ⓘ', 'help-btn');
+      help.type = 'button';
+      help.dataset.help = name;
+      help.title = `Help for ${name}`;
+      help.setAttribute('aria-label', `Help for ${name}`);
+      inner.append(help);
+    }
+    inner.append(btn);
     th.append(inner);
     return th;
   }));
   updateFilterButtons();
+  // After a reload (e.g. another mode) the open help may have changed or gone.
+  showHelp(state.helpColumn);
+}
+
+/**
+ * Show the help of an input column in the panel next to the table, or close it.
+ * @param {string} column The input column ('' closes the panel).
+ */
+function showHelp(column) {
+  const spec = state.inputOptions[column];
+  if (!column || !hasHelp(spec)) {
+    state.helpColumn = '';
+    el.helpPanel.hidden = true;
+    markHelpButtons();
+    return;
+  }
+  state.helpColumn = column;
+  el.helpTitle.textContent = `Help: ${column}`;
+  el.helpText.textContent = spec.help || '';
+  el.helpText.hidden = !spec.help;
+  el.helpImages.replaceChildren(...(spec.help_images || []).map((name, index) => {
+    const img = make('img');
+    img.src = helpImageUrl(column, index);
+    img.alt = `${column}: ${name}`;
+    img.title = 'Click to see it full size';
+    img.addEventListener('click', () => {
+      el.imageFull.src = img.src;
+      el.imageFull.alt = img.alt;
+      el.imageDialog.showModal();
+    });
+    // A missing or unreadable file shows its name instead of a broken picture.
+    img.addEventListener('error', () => img.replaceWith(make('p', `⚠ Image not found: ${name}`, 'help-missing')));
+    return img;
+  }));
+  el.helpPanel.hidden = false;
+  markHelpButtons();
+}
+
+/** Mark the ⓘ of the column whose help is open. */
+function markHelpButtons() {
+  for (const btn of el.headRow.querySelectorAll('.help-btn')) {
+    const open = btn.dataset.help === state.helpColumn;
+    btn.classList.toggle('active', open);
+    btn.setAttribute('aria-expanded', String(open));
+  }
 }
 
 /** Highlight the filter buttons of filtered columns. */
@@ -509,6 +565,11 @@ function clearColumnFilter() {
 /** Wire up the column filter buttons and the filter panel. */
 function bindFilterEvents() {
   el.headRow.addEventListener('click', (e) => {
+    const help = e.target.closest('.help-btn');
+    if (help) {
+      showHelp(state.helpColumn === help.dataset.help ? '' : help.dataset.help);
+      return;
+    }
     const btn = e.target.closest('.filter-btn');
     if (!btn) return;
     if (state.panel?.button === btn) closeFilter();
@@ -2720,6 +2781,13 @@ async function exitTool() {
 /** Wire up all event handlers. */
 function bindEvents() {
   el.exitBtn.addEventListener('click', exitTool);
+  el.helpClose.addEventListener('click', () => showHelp(''));
+  // The open help follows the input column being filled in (columns without help leave it as it is).
+  el.rows.addEventListener('focusin', (e) => {
+    const column = e.target.closest('.cell-input')?.dataset.column;
+    if (state.helpColumn && column && column !== state.helpColumn && hasHelp(state.inputOptions[column])) showHelp(column);
+  });
+  el.imageDialog.addEventListener('click', () => el.imageDialog.close());
   for (const tab of el.tabs) {
     // A second click on the open tab folds the ribbon away.
     tab.addEventListener('click', () => openTab(tab.getAttribute('aria-selected') === 'true' ? '' : tab.dataset.pane));
