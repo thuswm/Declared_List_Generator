@@ -3,6 +3,9 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-03 – Local `temp/` folder
+- `temp/` is git-ignored: the user keeps reference material there (the code-table snapshots for 0.12.0). It is never committed, and the material is not named in code or docs.
+
 ## 2026-12-03 – Release 0.11.0
 - Released as a pre-release like the earlier ones; the 0.11.0 checks are in `PLAN.md`, with a note that the older check lists' *Edit modes…* / Settings fields are now in the Mode tab.
 - If the items cannot be loaded at start-up, the **Mode** tab opens (it has *Your own setup…* with the database fields), not Settings.

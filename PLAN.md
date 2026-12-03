@@ -7,7 +7,7 @@ Keep this file short (about one screen). Details live elsewhere:
 - **Released:** `v0.11.0` (2026-12-03, pre-release) – ribbon with Session / Mode / Settings tabs and a status line; a mode can set font size and empty-cell text. Plan: [docs/archive/release-0.11.0-plan.md](docs/archive/release-0.11.0-plan.md).
 - Earlier: `v0.10.0` (table layout editor), `v0.9.0` (modes, combined cells, drop-downs), `v0.8.0` (documents open in Word), `v0.7.1`, `v0.7.0`, `v0.6.0`, `v0.5.0` – pre-releases; `v0.4.0` (2026-11-20, full release) – [archive](docs/archive/).
 - **Open checks:** the four lists below (0.8.0 needs real Word); older ones (0.7.1, 0.7.0, …) in the [backlog](docs/backlog.md). *Open folder* confirmed working (2026-12-02).
-- **Next step:** plan 0.12.0 (coded input cells, sketch in the [backlog](docs/backlog.md)) – needs your answers there (full code value examples) and the code lists again (the snapshots were deleted); then your Windows results.
+- **Next step:** plan 0.12.0 (coded input cells, sketch in the [backlog](docs/backlog.md)) – needs your answer there (full code value examples); the code-table snapshots are in the git-ignored `temp/` folder. Then your Windows results.
 
 ## Your checks on Windows (0.11.0)
 Checked here in a headless Firefox. First: on `main`, `git pull`, `.venv\Scripts\pip install -e ".[dev]"`, `start_dlg.bat`; header shows v0.11.0. **Note for the older lists below:** since 0.11.0 the mode picker and *Edit mode…* are in the **Mode** tab, and database / template / layout / font size / empty input cells are under Mode → **Your own setup…** (not in Settings).

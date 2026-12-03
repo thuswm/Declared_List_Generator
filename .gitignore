@@ -12,3 +12,6 @@ sessions/*.json
 
 # Exported Word documents (default output folder)
 output/
+
+# Local reference material (e.g. snapshots of code tables); never committed
+temp/
