@@ -852,3 +852,24 @@ export function redoStep(history, current) {
     snapshot: history.future.at(-1),
   };
 }
+
+/** The select-all box changes up to this many rows without asking. */
+export const SELECT_ALL_ASK_ABOVE = 5;
+
+/**
+ * The question the select-all box asks before changing many rows.
+ * @param {number} n Rows it would select or unselect.
+ * @param {boolean} on True to select, false to unselect.
+ * @param {{search: string, onlySelected: boolean, columns: Object<string, Set<string>>}} filter The filter in use.
+ * @returns {string} The question, or '' when n is small enough to change without asking.
+ */
+export function selectAllQuestion(n, on, filter) {
+  if (n <= SELECT_ALL_ASK_ABOVE) return '';
+  const parts = [];
+  if (filter.search.trim()) parts.push(`search "${filter.search.trim()}"`);
+  const columns = Object.keys(filter.columns || {});
+  if (columns.length) parts.push(`filter on ${columns.join(', ')}`);
+  if (filter.onlySelected) parts.push('selected only');
+  const shown = parts.length ? ` shown with ${parts.join(' and ')}` : '';
+  return `${on ? 'Select' : 'Unselect'} ${n} items${shown}?`;
+}

@@ -5,7 +5,7 @@ import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
   modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
-  emptyHistory, recordStep, undoStep, redoStep,
+  emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
@@ -492,4 +492,14 @@ test('undo history: a new change ends redo; the limit drops the oldest', () => {
   h = emptyHistory();
   for (let i = 0; i < 5; i += 1) h = recordStep(h, i, 3);
   assert.deepEqual(h.past, [2, 3, 4]);
+});
+
+test('select-all question: only above 5 rows, names the filter', () => {
+  const none = { search: '', onlySelected: false, columns: {} };
+  assert.equal(selectAllQuestion(5, true, none), '');
+  assert.equal(selectAllQuestion(6, true, none), 'Select 6 items?');
+  assert.equal(selectAllQuestion(12, false, none), 'Unselect 12 items?');
+  const f = { search: ' pump ', onlySelected: true, columns: { Category: new Set(['A']), Supplier: new Set() } };
+  assert.equal(selectAllQuestion(7, false, f),
+    'Unselect 7 items shown with search "pump" and filter on Category, Supplier and selected only?');
 });

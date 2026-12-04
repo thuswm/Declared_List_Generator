@@ -11,7 +11,7 @@ import {
   sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
-  setRowHeight, emptyHistory, recordStep, undoStep, redoStep,
+  setRowHeight, emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -2969,6 +2969,12 @@ function bindEvents() {
     const ids = visible().map((i) => i.id);
     const added = ids.filter((id) => !state.selected.has(id));
     const n = el.selectVisible.checked ? added.length : ids.filter((id) => state.selected.has(id)).length;
+    // A slip here can wipe out a lot of selecting work, so a big change is asked for first.
+    const question = selectAllQuestion(n, el.selectVisible.checked, state.filter);
+    if (question && !window.confirm(question)) {
+      updateSummary(); // puts the box back as it was
+      return;
+    }
     rememberStep(`${el.selectVisible.checked ? 'select' : 'unselect'} ${n} item${n === 1 ? '' : 's'}`);
     changeSelection(setMany(state.selected, ids, el.selectVisible.checked));
     if (el.selectVisible.checked) state.userValues = applyDefaults(state.userValues, added, state.inputOptions);

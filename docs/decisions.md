@@ -3,6 +3,11 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-04 – Select-all asks first (0.13.0 step 2)
+- The header tick box asks (`window.confirm`) when it would select or unselect **more than 5** rows (`SELECT_ALL_ASK_ABOVE`); the count is the rows that actually change, not the rows shown. With an active filter the question names it: `Select 11 items shown with search "DL"?` (search, column filters, *Selected only*). Text from `selectAllQuestion` in `logic.js` (tested).
+- *Cancel* changes nothing: `updateSummary()` puts the box back to its real state. *OK* is one undo step (step 1).
+- Checked in headless Firefox: cancel → 0 selected and box unticked; OK → 12; unselect asks too; 1 row (search "pump") → no question; search "DL" with 1 already selected → "Select 11 items shown with search "DL"?".
+
 ## 2026-12-04 – Undo / redo in the item table (0.13.0 step 1)
 - *↶ Undo* / *↷ Redo* buttons in the item toolbar (after *Clear selection*), and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z anywhere on the page **except** in text fields (their own Ctrl+Z undoes typing) and while a dialog is open (the editors are not the item table).
 - A step is the table state *before* a change: `{selected, userValues, label}`. `setMany` / `setUserValue` / `applyDefaults` always copy, so a step keeps the Set and the object **by reference** (no deep copies). The pure history helpers (`emptyHistory`, `recordStep`, `undoStep`, `redoStep`, `UNDO_LIMIT` = 100) are in `logic.js` with tests.
