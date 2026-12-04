@@ -3,6 +3,10 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-04 – Windows checks passed; 0.13.0 planned
+- The user ran the open Windows checks for 0.12.0, 0.11.0, 0.10.0, 0.9.0 and 0.8.0 (real Word): all passed. The lists were removed from `PLAN.md`.
+- Feedback on 0.12.0 (from `my_notes.md`) → release 0.13.0 plan: the select-all box is dangerous after a lot of selecting work (→ it asks before changing more than 5 rows, plus undo/redo); the help panel next to the table is awkward with a wide table (→ drawer sliding in from the right, never hiding the edited column); the editor's *Database column(s) / name* should be split, as database names can be cryptic (→ separate readable **Name**, used as DLG heading and as the default Word header text – user's choice); modes in their own folders (→ mode file + help images only; sessions stay in My sessions / Shared library – user's choice); renaming a mode.
+
 ## 2026-12-03 – Release 0.12.0
 - Released as a pre-release like the earlier ones; the 0.12.0 checks are in `PLAN.md` above the 0.11.0 list.
 
