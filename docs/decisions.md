@@ -3,6 +3,14 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-04 – Undo / redo in the item table (0.13.0 step 1)
+- *↶ Undo* / *↷ Redo* buttons in the item toolbar (after *Clear selection*), and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z anywhere on the page **except** in text fields (their own Ctrl+Z undoes typing) and while a dialog is open (the editors are not the item table).
+- A step is the table state *before* a change: `{selected, userValues, label}`. `setMany` / `setUserValue` / `applyDefaults` always copy, so a step keeps the Set and the object **by reference** (no deep copies). The pure history helpers (`emptyHistory`, `recordStep`, `undoStep`, `redoStep`, `UNDO_LIMIT` = 100) are in `logic.js` with tests.
+- Steps: ticking/unticking a row (with the mode's defaults it fills in), the select-all box, *Clear selection*, and typing in an input cell: **one step per cell** until the cell is left (`focusout`), each drop-down choice its own step. The label ("select DL-003", "select 10 items", "edit Serial number of DL-001") is shown in the button tooltips and in the status after undo/redo ("Undone: …").
+- Undo/redo always marks the session as changed (●), also when it happens to return to the saved state (simple and safe).
+- The history is cleared when a session is loaded, a document opened, **and whenever the items are read again** (mode switch, settings saved): an old step could bring back items the new database does not have. There is no separate "new session" action in DLG.
+- Checked in headless Firefox (geckodriver via a scratch WebDriver script): select 2 → type a serial number → undo/redo of the typing; select-all → Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z; Ctrl+Z in the search box leaves the table alone; *Clear selection* undone; *Save* → undo shows ● again.
+
 ## 2026-12-04 – Windows checks passed; 0.13.0 planned
 - The user ran the open Windows checks for 0.12.0, 0.11.0, 0.10.0, 0.9.0 and 0.8.0 (real Word): all passed. The lists were removed from `PLAN.md`.
 - Feedback on 0.12.0 (from `my_notes.md`) → release 0.13.0 plan: the select-all box is dangerous after a lot of selecting work (→ it asks before changing more than 5 rows, plus undo/redo); the help panel next to the table is awkward with a wide table (→ drawer sliding in from the right, never hiding the edited column); the editor's *Database column(s) / name* should be split, as database names can be cryptic (→ separate readable **Name**, used as DLG heading and as the default Word header text – user's choice); modes in their own folders (→ mode file + help images only; sessions stay in My sessions / Shared library – user's choice); renaming a mode.

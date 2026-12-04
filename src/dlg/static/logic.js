@@ -802,3 +802,53 @@ export function relativeTo(path, folder) {
   if (!norm(path).startsWith(base)) return path;
   return path.slice(base.length).replace(/\\/g, '/');
 }
+
+/** Most steps the item table's undo history keeps. */
+export const UNDO_LIMIT = 100;
+
+/**
+ * An empty undo history.
+ * @returns {{past: Array, future: Array}} The history (past = undoable, newest last).
+ */
+export function emptyHistory() {
+  return { past: [], future: [] };
+}
+
+/**
+ * Record the state *before* a change, so it can be undone. A new change ends any redo.
+ * @param {{past: Array, future: Array}} history Current history (not modified).
+ * @param {*} snapshot The state before the change.
+ * @param {number} [limit] Most steps kept; the oldest are dropped.
+ * @returns {{past: Array, future: Array}} The new history.
+ */
+export function recordStep(history, snapshot, limit = UNDO_LIMIT) {
+  return { past: [...history.past, snapshot].slice(-limit), future: [] };
+}
+
+/**
+ * Undo one step.
+ * @param {{past: Array, future: Array}} history Current history (not modified).
+ * @param {*} current The state now (it becomes the redo step).
+ * @returns {{history: {past: Array, future: Array}, snapshot: *}|null} The state to return to, or null.
+ */
+export function undoStep(history, current) {
+  if (!history.past.length) return null;
+  return {
+    history: { past: history.past.slice(0, -1), future: [...history.future, current] },
+    snapshot: history.past.at(-1),
+  };
+}
+
+/**
+ * Redo one undone step.
+ * @param {{past: Array, future: Array}} history Current history (not modified).
+ * @param {*} current The state now (it becomes an undo step again).
+ * @returns {{history: {past: Array, future: Array}, snapshot: *}|null} The state to go to, or null.
+ */
+export function redoStep(history, current) {
+  if (!history.future.length) return null;
+  return {
+    history: { past: [...history.past, current], future: history.future.slice(0, -1) },
+    snapshot: history.future.at(-1),
+  };
+}

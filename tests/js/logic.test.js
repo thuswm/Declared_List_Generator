@@ -5,6 +5,7 @@ import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
   modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
+  emptyHistory, recordStep, undoStep, redoStep,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
@@ -463,4 +464,32 @@ test('relativeTo: inside the folder relative, outside unchanged', () => {
   assert.equal(relativeTo('C:\\Data\\Modes\\help\\a.png', 'c:\\data\\modes'), 'help/a.png');
   assert.equal(relativeTo('\\\\srv\\share\\modes\\a.png', '\\\\SRV\\share\\modes'), 'a.png');
   assert.equal(relativeTo('D:\\x\\a.png', 'C:\\data\\modes'), 'D:\\x\\a.png');
+});
+
+test('undo history: record, undo, redo', () => {
+  let h = emptyHistory();
+  assert.equal(undoStep(h, 'x'), null);
+  assert.equal(redoStep(h, 'x'), null);
+  h = recordStep(h, 'a'); // state was a, now b
+  h = recordStep(h, 'b'); // now c
+  let r = undoStep(h, 'c');
+  assert.equal(r.snapshot, 'b');
+  r = undoStep(r.history, 'b');
+  assert.equal(r.snapshot, 'a');
+  assert.equal(undoStep(r.history, 'a'), null);
+  r = redoStep(r.history, 'a');
+  assert.equal(r.snapshot, 'b');
+  r = redoStep(r.history, 'b');
+  assert.equal(r.snapshot, 'c');
+  assert.equal(redoStep(r.history, 'c'), null);
+});
+
+test('undo history: a new change ends redo; the limit drops the oldest', () => {
+  let h = recordStep(emptyHistory(), 'a');
+  const r = undoStep(h, 'b');
+  h = recordStep(r.history, 'a'); // changed again after undo
+  assert.deepEqual(h.future, []);
+  h = emptyHistory();
+  for (let i = 0; i < 5; i += 1) h = recordStep(h, i, 3);
+  assert.deepEqual(h.past, [2, 3, 4]);
 });

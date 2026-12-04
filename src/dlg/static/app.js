@@ -11,7 +11,7 @@ import {
   sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
-  setRowHeight,
+  setRowHeight, emptyHistory, recordStep, undoStep, redoStep,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -49,12 +49,16 @@ const state = {
   // From the last item load, for the Mode tab's summary: {layout, modified, inputs}; null before.
   itemsInfo: null,
   helpColumn: '', // input column whose help is shown ('' = panel closed)
+  // Undo/redo of the item table: steps {selected, userValues, label}. selected and userValues are
+  // never changed in place (setMany/setUserValue copy), so a step can keep them by reference.
+  history: emptyHistory(),
+  editingCell: '', // "id\ncolumn" of the cell whose typing is the newest step ('' = none)
 };
 
 const $ = (id) => document.getElementById(id);
 const el = {
   source: $('source'), status: $('status'), dbAge: $('db-age'), itemsDate: $('items-date'),
-  dbAgeDays: $('db-age-days'), rows: $('rows'), empty: $('empty'),
+  dbAgeDays: $('db-age-days'), rows: $('rows'), empty: $('empty'), undo: $('undo-btn'), redo: $('redo-btn'),
   search: $('search'), onlySelected: $('only-selected'), headRow: $('head-row'),
   clearFilters: $('clear-filters-btn'), panel: $('filter-panel'), panelTitle: $('filter-title'),
   panelQuery: $('filter-query'), panelAll: $('filter-all'), panelValues: $('filter-values'),
@@ -343,6 +347,75 @@ function changeSelection(next) {
 function setDirty(value) {
   state.dirty = value;
   el.slDirty.hidden = !value;
+}
+
+// ---- Undo / redo (item table) ---------------------------------------------
+
+/**
+ * The item table's state as an undo step.
+ * @param {string} label What the change after this state does (shown on the buttons).
+ * @returns {{selected: Set<string>, userValues: object, label: string}} The step.
+ */
+function tableState(label) {
+  return { selected: state.selected, userValues: state.userValues, label };
+}
+
+/**
+ * Remember the table as it is now, just before a change, so the change can be undone.
+ * @param {string} label What the change does, e.g. "select DL-001".
+ */
+function rememberStep(label) {
+  state.history = recordStep(state.history, tableState(label));
+  state.editingCell = '';
+  updateUndoButtons();
+}
+
+/** Drop the undo history (a session or document was loaded, or the items were read again). */
+function forgetHistory() {
+  state.history = emptyHistory();
+  state.editingCell = '';
+  updateUndoButtons();
+}
+
+/** Enable the Undo/Redo buttons and name the step each would undo/redo. */
+function updateUndoButtons() {
+  const last = state.history.past.at(-1);
+  const next = state.history.future.at(-1);
+  el.undo.disabled = !last;
+  el.redo.disabled = !next;
+  el.undo.title = last ? `Undo: ${last.label} (Ctrl+Z)` : 'Nothing to undo';
+  el.redo.title = next ? `Redo: ${next.label} (Ctrl+Y)` : 'Nothing to redo';
+}
+
+/**
+ * Undo or redo one step of the item table.
+ * @param {boolean} redo True to redo, false to undo.
+ */
+function undoRedo(redo) {
+  const { history } = state;
+  const step = redo ? history.future.at(-1) : history.past.at(-1);
+  if (!step) return;
+  // The state now goes to the other list, under the same label: it is the same change seen from the other side.
+  const result = (redo ? redoStep : undoStep)(history, tableState(step.label));
+  state.history = result.history;
+  state.selected = result.snapshot.selected;
+  state.userValues = result.snapshot.userValues;
+  state.editingCell = '';
+  setDirty(true); // also after Save: the table no longer matches the saved session
+  renderRows();
+  updateUndoButtons();
+  showStatus(`${redo ? 'Redone' : 'Undone'}: ${step.label}.`);
+}
+
+/**
+ * Tell whether a key press belongs to a text field (its own Ctrl+Z undoes typing there).
+ * @param {EventTarget} target The element the key went to.
+ * @returns {boolean} True for text inputs, text areas, drop-downs and editable content.
+ */
+function isTextField(target) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || ['TEXTAREA', 'SELECT'].includes(target.tagName)) return true;
+  return target.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(target.type);
 }
 
 /** localStorage key of the open ribbon tab ('' = folded). */
@@ -722,6 +795,7 @@ function applySession(session, kind, path) {
   state.configurationName = session.configuration_name;
   state.userValues = session.user_values;
   setDirty(false);
+  forgetHistory();
   el.sessionName.value = session.name;
   el.configName.value = session.configuration_name;
   useSuggestedName(); // a loaded session brings its own name
@@ -792,6 +866,7 @@ async function openDocument(path, word = false) {
     const doc = await sendJson('/api/document/open', 'POST', { path, word });
     state.selected = new Set(doc.selected_ids);
     state.userValues = doc.user_values;
+    forgetHistory();
     state.sessionName = '';
     state.sessionKind = 'user';
     state.sessionPath = '';
@@ -2850,6 +2925,7 @@ function bindEvents() {
     }
     if (e.target.type !== 'checkbox') return; // text cells are handled by 'input'
     const on = e.target.checked;
+    rememberStep(`${on ? 'select' : 'unselect'} ${tr.dataset.id}`);
     changeSelection(setMany(state.selected, [tr.dataset.id], on));
     if (on) state.userValues = applyDefaults(state.userValues, [tr.dataset.id], state.inputOptions);
     // With "selected only" on, an unchecked row should disappear.
@@ -2862,6 +2938,12 @@ function bindEvents() {
   el.rows.addEventListener('input', (e) => {
     if (!e.target.classList.contains('cell-input')) return;
     const id = e.target.closest('tr').dataset.id;
+    const cell = `${id}\n${e.target.dataset.column}`;
+    // All typing in one cell is one step; each drop-down choice is its own step.
+    if (cell !== state.editingCell || e.target.tagName === 'SELECT') {
+      rememberStep(`edit ${e.target.dataset.column} of ${id}`);
+      state.editingCell = cell;
+    }
     state.userValues = setUserValue(state.userValues, id, e.target.dataset.column, e.target.value);
     setDirty(true);
   });
@@ -2886,6 +2968,8 @@ function bindEvents() {
   el.selectVisible.addEventListener('change', () => {
     const ids = visible().map((i) => i.id);
     const added = ids.filter((id) => !state.selected.has(id));
+    const n = el.selectVisible.checked ? added.length : ids.filter((id) => state.selected.has(id)).length;
+    rememberStep(`${el.selectVisible.checked ? 'select' : 'unselect'} ${n} item${n === 1 ? '' : 's'}`);
     changeSelection(setMany(state.selected, ids, el.selectVisible.checked));
     if (el.selectVisible.checked) state.userValues = applyDefaults(state.userValues, added, state.inputOptions);
     renderRows();
@@ -2895,7 +2979,23 @@ function bindEvents() {
     state.filter.onlySelected = el.onlySelected.checked;
     renderRows();
   });
-  el.clear.addEventListener('click', () => { changeSelection(new Set()); renderRows(); });
+  el.clear.addEventListener('click', () => {
+    rememberStep(`clear the selection (${state.selected.size} items)`);
+    changeSelection(new Set());
+    renderRows();
+  });
+  // Leaving a cell ends its typing step: typing there again later is a new step.
+  el.rows.addEventListener('focusout', (e) => { if (e.target.classList.contains('cell-input')) state.editingCell = ''; });
+  el.undo.addEventListener('click', () => undoRedo(false));
+  el.redo.addEventListener('click', () => undoRedo(true));
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || isTextField(e.target)) return;
+    if (document.querySelector('dialog[open]')) return; // the editors and dialogs are not the item table
+    const key = e.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    e.preventDefault();
+    undoRedo(key === 'y' || e.shiftKey);
+  });
   el.save.addEventListener('click', () => saveSession());
   el.saveTo.addEventListener('click', saveSessionTo);
   el.exportBtn.addEventListener('click', () => exportDocument());
@@ -2937,6 +3037,7 @@ async function loadItems() {
   }
   const { known, unknown } = partitionIds([...state.selected], state.items);
   if (unknown.length) changeSelection(new Set(known));
+  forgetHistory(); // steps could bring back items this database does not have
   state.layoutWarnings = data.warnings || [];
   state.inputOptions = data.input_options || {};
   state.itemsInfo = {
