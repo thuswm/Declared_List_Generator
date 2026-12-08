@@ -10,7 +10,7 @@ import {
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   clampHelpWidth, helpPlacement,
-  layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
+  layoutColumnLabel, layoutColumnHeading, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
   setRowHeight, emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion,
 } from './logic.js';
@@ -451,10 +451,19 @@ function restoreTab() {
   openTab(el.tabs.some((t) => t.dataset.pane === name) ? name : '');
 }
 
+/**
+ * The heading DLG shows for a column: its readable name from the mode's layout, else its name.
+ * @param {string} name The column (value key).
+ * @returns {string} The heading.
+ */
+function columnHeading(name) {
+  return state.columns.find((c) => c.name === name)?.title || name;
+}
+
 /** Build the column headers (after the select-all checkbox), each with a filter button. */
 function renderHeader() {
   const check = el.headRow.firstElementChild;
-  el.headRow.replaceChildren(check, ...state.columns.map(({ name, user_input: userInput }) => {
+  el.headRow.replaceChildren(check, ...state.columns.map(({ name, user_input: userInput, title }) => {
     const th = make('th');
     th.scope = 'col';
     const inner = make('div', '', 'th-inner');
@@ -463,7 +472,9 @@ function renderHeader() {
     btn.dataset.column = name;
     btn.setAttribute('aria-haspopup', 'dialog');
     btn.setAttribute('aria-expanded', 'false');
-    const label = make('span', name);
+    // A readable name from the mode's table layout replaces a cryptic database name.
+    const label = make('span', title || name);
+    if (title) th.title = `Database column: ${name}`;
     if (userInput) {
       label.append(make('span', ' ✎', 'input-mark'));
       th.title = 'Typed by you for each selected item';
@@ -632,7 +643,7 @@ function openFilter(btn) {
     column, values, button: btn, query: '',
     checked: new Set(current ? values.filter((v) => current.has(v)) : values),
   };
-  el.panelTitle.textContent = `Filter: ${column}`;
+  el.panelTitle.textContent = `Filter: ${columnHeading(column)}`;
   el.panelQuery.value = '';
   el.panelClear.disabled = !current;
   renderFilterList();
@@ -2288,7 +2299,7 @@ function compactLayout(layout) {
   const copy = JSON.parse(JSON.stringify(layout));
   copy.columns = copy.columns.map((c) => {
     if (c.blank) return { blank: true, width: c.width };
-    if (c.source !== null && c.source !== undefined) return { source: c.source, width: c.width };
+    if (c.source !== null && c.source !== undefined) return { source: c.source, width: c.width, ...(c.name ? { name: c.name } : {}) };
     return { input: c.input || '', width: c.width };
   });
   return copy;
@@ -2476,6 +2487,22 @@ function layoutColumnRow(column, index) {
     detail.append(make('span', 'left empty in Word', 'muted small'));
   }
 
+  // A readable name only for database and combined columns: an input column is named by its input.
+  const nameCell = make('td');
+  if (kind.value === 'source' || kind.value === 'combined') {
+    const name = make('input');
+    name.type = 'text';
+    name.maxLength = 200;
+    name.dataset.role = 'name';
+    name.value = column.name || '';
+    name.placeholder = layoutColumnLabel(column) || 'Readable name';
+    name.title = 'Shown as the heading in DLG and as the Word header text (empty: the database name)';
+    name.setAttribute('aria-label', `Name of column ${index + 1}`);
+    nameCell.append(name);
+  } else {
+    nameCell.append(make('span', kind.value === 'input' ? 'the input\'s name' : '—', 'muted small'));
+  }
+
   const width = make('input');
   width.type = 'number';
   width.min = '0.5';
@@ -2488,9 +2515,9 @@ function layoutColumnRow(column, index) {
   moves.append(layoutButton('◀', 'left', 'Move left', undefined, index === 0),
     layoutButton('▶', 'right', 'Move right', undefined, index === last),
     layoutButton('✕', 'remove', 'Remove this column', undefined, last === 0));
-  const cells = [make('td', String(index + 1), 'le-num'), make('td'), detail, make('td'), moves];
+  const cells = [make('td', String(index + 1), 'le-num'), make('td'), detail, nameCell, make('td'), moves];
   cells[1].append(kind);
-  cells[3].append(width);
+  cells[4].append(width);
   tr.append(...cells);
   return tr;
 }
@@ -2547,18 +2574,19 @@ function layoutColumnsChanged(e) {
   const i = Number(tr.dataset.index);
   const role = e.target.dataset.role;
   const value = e.target.value;
-  const oldLabel = layoutColumnLabel(layoutEditor.draft.columns[i]);
+  const oldLabel = layoutColumnHeading(layoutEditor.draft.columns[i]);
   const relabel = () => relabelLayoutColumn(layoutEditor.draft, i, oldLabel);
   if (role === 'kind') {
     changeLayout((layout) => {
       const old = layout.columns[i];
       const first = Array.isArray(old.source) ? old.source[0] : (old.source || old.input || '');
       const { width } = old;
-      if (value === 'source') layout.columns[i] = { source: first || unusedDatabaseColumn(), width };
+      const named = old.name ? { name: old.name } : {}; // kept between database and combined
+      if (value === 'source') layout.columns[i] = { source: first || unusedDatabaseColumn(), width, ...named };
       else if (value === 'combined') {
         const plain = layoutEditor.database.filter((c) => !c.user_input && c.name !== layoutEditor.idColumn).map((c) => c.name);
         const a = plain.includes(first) ? first : plain[0] || first;
-        layout.columns[i] = { source: [a, plain.find((n) => n !== a) || ''], width };
+        layout.columns[i] = { source: [a, plain.find((n) => n !== a) || ''], width, ...named };
       } else if (value === 'input') layout.columns[i] = { input: old.input || '', width };
       else layout.columns[i] = { blank: true, width };
       relabel();
@@ -2570,6 +2598,15 @@ function layoutColumnsChanged(e) {
   } else if (role === 'input') {
     // Typing: keep the focus (no redraw).
     changeLayout((layout) => { layout.columns[i].input = value.trim(); relabel(); }, false);
+  } else if (role === 'name') {
+    // Keep the field (no redraw of the column list, so the focus stays); the header grid follows.
+    changeLayout((layout) => {
+      const name = value.trim().replace(/\s+/g, ' ');
+      if (name) layout.columns[i].name = name;
+      else delete layout.columns[i].name;
+      relabel();
+    }, false);
+    renderHeaderEditor();
   } else if (role === 'width') {
     const width = Number(value);
     if (e.target.validity.badInput || !(width > 0)) return; // e.g. half typed; the next valid value counts
@@ -2588,7 +2625,7 @@ function layoutColumnsClicked(e) {
     if (['left', 'right', 'remove'].includes(action)) layoutEditor.rect = null; // the selected cells move
     if (action === 'left' || action === 'right') return moveLayoutColumn(layout, i, action === 'left' ? -1 : 1);
     if (action === 'remove') return removeLayoutColumn(layout, i);
-    const oldLabel = layoutColumnLabel(layout.columns[i]);
+    const oldLabel = layoutColumnHeading(layout.columns[i]);
     const parts = layout.columns[i].source;
     if (action === 'part-add') parts.push('');
     else if (action === 'part-remove') parts.splice(part, 1);
@@ -2717,7 +2754,7 @@ function closeLayoutEditor(e) {
 function bindLayoutEditorEvents() {
   el.modeLayoutBtn.addEventListener('click', openLayoutEditor);
   el.leColumns.addEventListener('change', layoutColumnsChanged);
-  el.leColumns.addEventListener('input', (e) => { if (['input', 'width'].includes(e.target.dataset.role)) layoutColumnsChanged(e); });
+  el.leColumns.addEventListener('input', (e) => { if (['input', 'width', 'name'].includes(e.target.dataset.role)) layoutColumnsChanged(e); });
   el.leColumns.addEventListener('click', layoutColumnsClicked);
   el.leAdd.addEventListener('click', () => changeLayout((layout) => insertLayoutColumn(
     layout, layout.columns.length, unusedDatabaseColumn() ? { source: unusedDatabaseColumn(), width: 10 } : { blank: true, width: 10 })));

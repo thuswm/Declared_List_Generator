@@ -145,6 +145,8 @@ class LayoutColumn:
         parts: For a combined column (``A + B``): the database columns whose
             values it joins, in order; ``name`` is then ``"A + B"`` with the
             database's spelling and is the items' value key. Empty otherwise.
+        title: Readable name given in a mode's layout ('' = none): DLG shows it
+            as the column's heading instead of the database name.
     """
 
     name: str
@@ -152,6 +154,7 @@ class LayoutColumn:
     blank: bool = False
     ref: str = ""
     parts: tuple[str, ...] = ()
+    title: str = ""
 
     @property
     def label(self) -> str:
@@ -579,6 +582,31 @@ def columns_in_layout_order(columns: list[Column], layout: TableLayout | None, i
     rank.setdefault(id_column, -1)
     # sorted() is stable, so columns missing from the layout keep their database order.
     return sorted(columns, key=lambda c: rank.get(c.name, len(rank)))
+
+
+def titled_columns(columns: list[Column], layout: TableLayout | None) -> list[Column]:
+    """Give columns the readable names (titles) of a mode's layout, as GUI headings.
+
+    A plain Word column's title becomes its database column's heading. The
+    GUI shows a combined column as its parts, so each part is headed
+    ``Title (part)``. A column that is also a plain Word column keeps that title.
+
+    Args:
+        columns: The item table's columns.
+        layout: The applied layout, or None (no titles).
+
+    Returns:
+        Copies of the columns with ``title`` set where the layout names them.
+    """
+    titles: dict[str, str] = {}
+    for word in layout.columns if layout else []:
+        if word.title and not word.blank and not word.parts:
+            titles[word.name] = word.title
+    for word in layout.columns if layout else []:
+        if word.title and not word.blank:
+            for part in word.parts:
+                titles.setdefault(part, f"{word.title} ({part})")
+    return [c.model_copy(update={"title": titles[c.name]}) if c.name in titles else c for c in columns]
 
 
 def apply_layout(table: ItemTable, layout: TableLayout) -> tuple[ItemTable, TableLayout]:

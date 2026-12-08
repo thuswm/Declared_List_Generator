@@ -57,7 +57,7 @@ def test_import_resolves_names_combinations_inputs_and_blanks(tmp_path: Path) ->
     ], ("A1:F1",), {"A": 5, "B": 30})
     _, layout = _applied(db, db)
     spec = spec_from_layout(layout)
-    assert [c.model_dump(exclude={"width"}) for c in spec.columns] == [
+    assert [c.model_dump(exclude={"width", "name"}) for c in spec.columns] == [
         {"source": "ID", "input": "", "blank": False},
         {"source": ["Name", "Volt"], "input": "", "blank": False},
         {"source": None, "input": "Lot", "blank": False},

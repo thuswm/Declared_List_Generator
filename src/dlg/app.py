@@ -31,7 +31,9 @@ from dlg.docread import DocReadError, read_document
 from dlg.docsource import DocumentSource, FileSource
 from dlg.filebrowser import BrowseError, Listing, list_folder
 from dlg.freshness import DATE_FORMAT, file_modified, stale_warning
-from dlg.layout import HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout
+from dlg.layout import (
+    HeaderCell, LayoutError, TableLayout, apply_layout, columns_in_layout_order, load_layout, titled_columns,
+)
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
     HELP_IMAGE_TYPES, InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, help_image_path,
@@ -922,7 +924,8 @@ def create_app(
         return ItemsResponse(
             source=source().name, id_column=table.id_column,
             # Same order as the Word table, so the selection reads like the document.
-            columns=columns_in_layout_order(table.columns, layout, table.id_column), items=table.items,
+            columns=titled_columns(columns_in_layout_order(table.columns, layout, table.id_column), layout),
+            items=table.items,
             layout=layout.source if layout else "",
             word_columns=layout.column_labels if layout else table.column_names,
             warnings=layout.warnings if layout else [],

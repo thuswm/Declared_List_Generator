@@ -152,6 +152,32 @@ def test_mode_file_versions(tmp_path: Path) -> None:
     assert load_mode(path).layout == _spec()
 
 
+def test_readable_names() -> None:
+    """A name is kept (spaces tidied) for database and combined columns only; it is the default header."""
+    spec = LayoutSpec(columns=[{"source": "ID", "name": "  Item   no. "}, {"source": ["Supplier", "Category"], "name": "Origin"},
+                               {"input": "Lot", "name": "ignored"}, {"blank": True, "name": "ignored"},
+                               {"source": "Name"}])
+    assert [c.name for c in spec.columns] == ["Item no.", "Origin", "", "", ""]
+    layout = layout_from_spec(spec, "mode 'Rig'")
+    assert [c.text for c in layout.cells] == ["Item no.", "Origin", "Lot", "", "Name"]
+    assert [c.title for c in layout.columns] == ["Item no.", "Origin", "", "", ""]
+    assert [c.name for c in layout.columns][:2] == ["ID", "Supplier + Category"]  # the value keys stay
+    with pytest.raises(ValueError):
+        LayoutSpec(columns=[{"source": "ID", "name": "x" * 201}])
+
+
+def test_names_are_left_out_of_the_file_when_empty(tmp_path: Path) -> None:
+    """Older DLGs read the file unchanged: an empty name is not written; a set one is."""
+    path = tmp_path / "Rig.json"
+    save_mode(Mode(layout=_spec()), path)
+    assert all("name" not in c for c in json.loads(path.read_text(encoding="utf-8"))["layout"]["columns"])
+    columns = [dict(LAYOUT["columns"][0], name="Item no."), *LAYOUT["columns"][1:]]
+    save_mode(Mode(layout=_spec(columns=columns)), path)
+    written = json.loads(path.read_text(encoding="utf-8"))["layout"]["columns"]
+    assert written[0]["name"] == "Item no." and "name" not in written[1]
+    assert load_mode(path).layout.columns[0].name == "Item no."
+
+
 # ---- the API uses it -----------------------------------------------------------
 
 def _client(tmp_path: Path, layout: dict) -> TestClient:
@@ -183,6 +209,17 @@ def test_api_uses_the_mode_layout_and_exports_it(tmp_path: Path) -> None:
     assert rows[2][0] == "DL-001" and rows[2][3] == "Ann" and "\n" in rows[2][2]
     rotated = table.rows[0].cells[2]._tc.tcPr.find(qn("w:textDirection"))
     assert rotated is not None and rotated.get(qn("w:val")) == "btLr"
+
+
+def test_api_items_are_headed_by_the_readable_names(tmp_path: Path) -> None:
+    """DLG's headings: the name for a plain column, "Name (part)" for the parts of a combined one."""
+    columns = [{"source": "ID", "width": 6}, {"source": "Name", "name": "Designation"},
+               {"source": ["Supplier", "Category"], "name": "Origin"}, {"input": "Checked by"}]
+    body = _client(tmp_path, {"columns": columns}).get("/api/items").json()
+    titles = {c["name"]: c["title"] for c in body["columns"]}
+    assert titles["ID"] == "" and titles["Name"] == "Designation" and titles["Checked by"] == ""
+    assert titles["Supplier"] == "Origin (Supplier)" and titles["Category"] == "Origin (Category)"
+    assert body["word_columns"][1] == "Name"  # the mapping stays the database's
 
 
 def test_api_check_word_table_for_a_mode_layout(tmp_path: Path) -> None:

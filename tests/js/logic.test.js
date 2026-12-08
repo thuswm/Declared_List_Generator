@@ -6,7 +6,7 @@ import {
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
   modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion, clampHelpWidth, helpPlacement, HELP_MIN_WIDTH,
-  layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
+  layoutColumnLabel, layoutColumnHeading, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
 } from '../../src/dlg/static/logic.js';
@@ -350,6 +350,25 @@ test('layoutColumnLabel', () => {
   assert.equal(layoutColumnLabel({ source: 'A' }), 'A');
   assert.equal(layoutColumnLabel({ input: 'Lot' }), 'Lot');
   assert.equal(layoutColumnLabel({ blank: true }), '');
+});
+
+test('layoutColumnHeading: the readable name, else the label', () => {
+  assert.equal(layoutColumnHeading({ source: 'SUPP_NM', name: 'Supplier' }), 'Supplier');
+  assert.equal(layoutColumnHeading({ source: ['A', 'B'], name: '' }), 'A + B');
+  assert.equal(layoutColumnHeading({ input: 'Lot' }), 'Lot');
+});
+
+test('a readable name fills new header cells and follows while the cell shows the old heading', () => {
+  const added = insertLayoutColumn(grid(), 3, { source: 'SUPP_NM', name: 'Supplier', width: 8 });
+  assert.equal(covered(added)[1][3], 'Supplier');
+  assert.deepEqual(covered(explicitHeader({ columns: [{ source: 'A', name: 'Alpha' }], header: [], row_heights: [] })), [['Alpha']]);
+  const named = insertLayoutColumn(grid(), 3, { source: 'SUPP_NM', width: 8 });
+  named.columns[3].name = 'Supplier'; // typed in the Name field
+  relabelLayoutColumn(named, 3, 'SUPP_NM');
+  assert.equal(covered(named)[1][3], 'Supplier');
+  delete named.columns[3].name; // cleared again: back to the database column
+  relabelLayoutColumn(named, 3, 'Supplier');
+  assert.equal(covered(named)[1][3], 'SUPP_NM');
 });
 
 test('insertLayoutColumn: inside a merge widens it; at the edge adds cells, label at the bottom', () => {

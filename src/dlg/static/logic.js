@@ -471,6 +471,15 @@ export function layoutColumnLabel(column) {
 }
 
 /**
+ * The default header text of a layout column: its readable name if it has one, else its label.
+ * @param {{source?:string|string[]|null,input?:string,blank?:boolean,name?:string}} column A layout column.
+ * @returns {string} The heading.
+ */
+export function layoutColumnHeading(column) {
+  return column.name || layoutColumnLabel(column);
+}
+
+/**
  * Number of header rows of a layout (at least 1).
  * @param {{header:Array<{row:number,row_span?:number}>}} layout The layout.
  * @returns {number} The rows.
@@ -506,7 +515,7 @@ export function insertLayoutColumn(layout, index, column) {
   }
   const free = [...Array(rows).keys()].filter((r) => !covered.has(r));
   for (const r of free) {
-    const text = r === free[free.length - 1] ? layoutColumnLabel(column) : '';
+    const text = r === free[free.length - 1] ? layoutColumnHeading(column) : '';
     next.header.push({ row: r, col: index, row_span: 1, col_span: 1, text, align: 'left', valign: 'bottom', rotation: '' });
   }
   return next;
@@ -564,14 +573,14 @@ export function moveLayoutColumn(layout, index, delta) {
 }
 
 /**
- * After a column's source changed: if its own bottom header cell still shows the old label, show the
- * new one. Header text the user wrote (anything else) is kept.
+ * After a column's source or name changed: if its own bottom header cell still shows the old
+ * heading, show the new one. Header text the user wrote (anything else) is kept.
  * @param {object} layout The layout (changed in place).
  * @param {number} index The column.
- * @param {string} oldLabel Its label before the change.
+ * @param {string} oldLabel Its heading (layoutColumnHeading) before the change.
  */
 export function relabelLayoutColumn(layout, index, oldLabel) {
-  const label = layoutColumnLabel(layout.columns[index]);
+  const label = layoutColumnHeading(layout.columns[index]);
   // The lowest header cell over this column alone (a merged cell belongs to several columns).
   const own = layout.header
     .filter((c) => c.col === index && (c.col_span || 1) === 1)
@@ -595,7 +604,7 @@ const headerCell = (row, col, text = '', extra = {}) => ({
  */
 export function explicitHeader(layout) {
   const next = copyLayout(layout);
-  if (!next.header.length) next.header = next.columns.map((c, i) => headerCell(0, i, layoutColumnLabel(c)));
+  if (!next.header.length) next.header = next.columns.map((c, i) => headerCell(0, i, layoutColumnHeading(c)));
   return next;
 }
 

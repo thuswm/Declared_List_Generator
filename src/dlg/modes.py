@@ -172,6 +172,9 @@ class LayoutColumnSpec(BaseModel):
         input: An input column: typed in DLG per item (it need not exist in the database).
         blank: A Word column that stays empty.
         width: Width relative to the other columns (the table fills the page width).
+        name: Readable name of a database or combined column ('' = none): DLG's
+            heading for it and the default text of its Word header cell. Input
+            columns are named by ``input``; blank columns have none (cleared).
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -180,6 +183,7 @@ class LayoutColumnSpec(BaseModel):
     input: str = ""
     blank: bool = False
     width: float = Field(default=EXCEL_DEFAULT_WIDTH, gt=0, le=1000)
+    name: str = Field(default="", max_length=200)
 
     @model_validator(mode="after")
     def _one_kind(self) -> LayoutColumnSpec:
@@ -197,6 +201,8 @@ class LayoutColumnSpec(BaseModel):
         kinds = (self.source is not None) + bool(self.input) + self.blank
         if kinds != 1:
             raise ValueError("set exactly one of 'source', 'input' and 'blank'")
+        # Only database and combined columns have a separate name (an input column's name is `input`).
+        self.name = " ".join(self.name.split()) if self.source is not None else ""
         return self
 
     @property
@@ -205,6 +211,11 @@ class LayoutColumnSpec(BaseModel):
         if isinstance(self.source, list):
             return " + ".join(self.source)
         return self.source or self.input
+
+    @property
+    def heading(self) -> str:
+        """Default header text: the readable name if set, else :attr:`label`."""
+        return self.name or self.label
 
 
 class HeaderCellSpec(BaseModel):
@@ -296,16 +307,16 @@ def layout_from_spec(spec: LayoutSpec, source: str) -> TableLayout:
         elif col.input:
             columns.append(LayoutColumn(name=col.input, user_input=True, ref=ref))
         elif isinstance(col.source, list):
-            columns.append(LayoutColumn(name=col.label, ref=ref, parts=tuple(col.source)))
+            columns.append(LayoutColumn(name=col.label, ref=ref, parts=tuple(col.source), title=col.name))
         else:
-            columns.append(LayoutColumn(name=col.source or "", ref=ref))
+            columns.append(LayoutColumn(name=col.source or "", ref=ref, title=col.name))
     if spec.header:
         cells = [HeaderCell(row=c.row, col=c.col, text=c.text, row_span=c.row_span, col_span=c.col_span,
                             rotation=c.rotation, align=c.align, valign=c.valign) for c in spec.header]
         cells.sort(key=lambda cell: (cell.row, cell.col))
     else:
-        # Like a layout sheet with only its mapping row: the column names are the header.
-        cells = [HeaderCell(0, i, col.label, valign="bottom") for i, col in enumerate(spec.columns)]
+        # Like a layout sheet with only its mapping row: the column (or readable) names are the header.
+        cells = [HeaderCell(0, i, col.heading, valign="bottom") for i, col in enumerate(spec.columns)]
     rows = max((c.row + c.row_span for c in cells), default=1)
     heights = list(spec.row_heights) + [None] * (rows - len(spec.row_heights))
     return TableLayout(columns=columns, header_rows=rows, cells=cells, widths=[c.width for c in spec.columns],
@@ -329,14 +340,14 @@ def spec_from_layout(layout: TableLayout) -> LayoutSpec:
     columns: list[dict[str, object]] = []
     for col, width in zip(layout.columns, layout.widths):
         if col.parts:
-            columns.append({"source": list(col.parts), "width": width})
+            columns.append({"source": list(col.parts), "width": width, "name": col.title})
         elif col.user_input:
             columns.append({"input": col.name, "width": width})
         elif col.name and col.blank and COMBINE_SEPARATOR.search(col.name):
             # A combination with a missing part: keep its parts as written in the sheet.
             columns.append({"source": [p.strip() for p in COMBINE_SEPARATOR.split(col.name)], "width": width})
         elif col.name:
-            columns.append({"source": col.name, "width": width})
+            columns.append({"source": col.name, "width": width, "name": col.title})
         else:
             columns.append({"blank": True, "width": width})
     header = [{"row": c.row, "col": c.col, "row_span": c.row_span, "col_span": c.col_span, "text": c.text,
@@ -590,6 +601,10 @@ def save_mode(mode: Mode, path: Path) -> None:
             del data[name]  # not set: the file stays as an older DLG wrote it
     if mode.layout is None:
         del data["layout"]  # and version 1: DLG 0.9.0 can still use the mode
+    else:
+        for column in data["layout"]["columns"]:
+            if not column["name"]:
+                del column["name"]  # no readable name: the column is written as an older DLG wrote it
     version = MODE_SCHEMA_VERSION if mode.layout is not None else MODE_SCHEMA_VERSION_NO_LAYOUT
     data["kind"], data["schema_version"] = MODE_KIND, version
     tmp = path.with_name(f"~{path.stem}.tmp")
