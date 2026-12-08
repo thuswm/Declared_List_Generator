@@ -5,12 +5,17 @@ so they do not each have to set it up by hand: the item database, its ID
 column, the Word template, the table layout, the session library folders,
 and for each input (``*``) column its options and default value.
 
-A mode is a JSON file in the modes folder (``modes_dir`` in ``config.toml``,
-e.g. on a network drive); its **name is the file name** without ``.json``.
+A mode lives in the modes folder (``modes_dir`` in ``config.toml``, e.g. on
+a network drive), in a **folder of its own**: ``<modes>/<Name>/mode.json``,
+with its help images in ``<Name>/help/``; the **name is the folder name**.
+Older modes are single files, ``<modes>/<Name>.json`` (name = file name);
+they still work, and :func:`move_into_folder` turns one into a folder. If
+both exist, the folder wins. New modes are always written as folders.
 ``active_mode`` in ``config.toml`` names the mode in use ('' = none).
 
 * Relative paths in a mode file are resolved against the folder of the mode
-  file, so a mode folder can be moved or shared as a whole.
+  file (the mode's own folder, or the modes folder for a single file), so a
+  mode folder can be moved or shared as a whole.
 * An empty field falls back to the user's personal setting. Exception: a
   mode that names an item database but no layout file takes the layout from
   that database (a database and its layout belong together), not from the
@@ -38,7 +43,10 @@ Example::
 
 from __future__ import annotations
 
+import filecmp
 import json
+import os
+import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -64,6 +72,12 @@ MAX_LAYOUT_COLUMNS = 100
 
 #: File name extension of mode files.
 MODE_SUFFIX = ".json"
+
+#: File name of a mode in its own folder (``<modes>/<Name>/mode.json``).
+MODE_FILE_NAME = "mode.json"
+
+#: Sub-folder of a mode's folder for its help images.
+HELP_FOLDER = "help"
 
 #: Path fields of a mode, as named in :class:`dlg.config.Config`.
 PATH_FIELDS = ("items_file", "template_file", "table_layout_file", "sessions_dir", "global_sessions_dir")
@@ -460,16 +474,18 @@ class ModeEntry:
     """A mode file in the modes folder, for choosing one.
 
     Attributes:
-        name: Mode name (file name without ``.json``).
+        name: Mode name (its folder's name, or the file name without ``.json``).
         path: The file.
         description: Its description ('' if unreadable).
         error: Why it cannot be used ('' if it can).
+        in_folder: True for a mode in its own folder, False for an old single file.
     """
 
     name: str
     path: Path
     description: str = ""
     error: str = ""
+    in_folder: bool = True
 
 
 @dataclass(frozen=True)
@@ -497,15 +513,32 @@ def mode_path(folder: Path, name: str) -> Path:
         name: The mode name.
 
     Returns:
-        ``<folder>/<name>.json``.
+        ``<folder>/<name>/mode.json``, or ``<folder>/<name>.json`` for an old
+        single-file mode (only when there is no folder mode of that name). A
+        mode that does not exist yet gets a folder.
 
     Raises:
-        ModeError: If the name is not usable as a file name.
+        ModeError: If the name is not usable as a file or folder name.
     """
     problem = mode_name_problem(name)
     if problem:
         raise ModeError(problem)
-    return folder / f"{name.strip()}{MODE_SUFFIX}"
+    own = folder / name.strip() / MODE_FILE_NAME
+    single = folder / f"{name.strip()}{MODE_SUFFIX}"
+    return single if single.is_file() and not own.is_file() else own
+
+
+def in_own_folder(path: Path, modes_folder: Path) -> bool:
+    """Tell whether a mode file is in a folder of its own (not an old single file).
+
+    Args:
+        path: The mode file (from :func:`mode_path`).
+        modes_folder: The modes folder.
+
+    Returns:
+        True for ``<modes>/<Name>/mode.json``.
+    """
+    return path.parent != modes_folder
 
 
 def mode_name_problem(name: str) -> str | None:
@@ -624,20 +657,33 @@ def list_modes(folder: Path | None) -> list[ModeEntry]:
         folder: The modes folder (None or missing: no modes).
 
     Returns:
-        One entry per ``*.json`` file; unusable ones carry their ``error``.
+        One entry per sub-folder with a ``mode.json`` and per ``*.json`` file
+        (a file whose name a folder also has is left out: the folder wins);
+        unusable ones carry their ``error``.
     """
     if folder is None or not folder.is_dir():
         return []
+    found: dict[str, Path] = {}
+    try:
+        children = list(folder.iterdir())
+    except OSError:
+        return []
+    for child in children:
+        if child.is_dir() and (child / MODE_FILE_NAME).is_file() and not mode_name_problem(child.name):
+            found[child.name] = child / MODE_FILE_NAME
+    for child in children:
+        if child.suffix == MODE_SUFFIX and child.is_file() and not child.name.startswith("~"):
+            found.setdefault(child.stem, child)  # "~…": a temporary file of an interrupted save
     entries: list[ModeEntry] = []
-    for path in sorted(folder.glob(f"*{MODE_SUFFIX}"), key=lambda p: p.stem.casefold()):
-        if not path.is_file() or path.name.startswith("~"):
-            continue  # a temporary file of an interrupted save
+    for name in sorted(found, key=str.casefold):
+        path = found[name]
+        own = in_own_folder(path, folder)
         try:
             mode = load_mode(path)
         except ModeError as exc:
-            entries.append(ModeEntry(name=path.stem, path=path, error=str(exc)))
+            entries.append(ModeEntry(name=name, path=path, error=str(exc), in_folder=own))
             continue
-        entries.append(ModeEntry(name=path.stem, path=path, description=mode.description))
+        entries.append(ModeEntry(name=name, path=path, description=mode.description, in_folder=own))
     return entries
 
 
@@ -652,7 +698,172 @@ def resolve_path(text: str, folder: Path) -> Path:
         The absolute path.
     """
     path = Path(text).expanduser()
-    return path if path.is_absolute() else folder / path
+    # normpath: "../x" must also work from a mode folder that is not created yet (Linux needs it to exist).
+    return path if path.is_absolute() else Path(os.path.normpath(folder / path))
+
+
+def path_text(target: Path, folder: Path) -> str:
+    """Write a path for a mode file in ``folder``: relative (with ``/``) where possible.
+
+    Args:
+        target: An absolute path.
+        folder: The mode file's folder.
+
+    Returns:
+        The relative path, or ``target`` itself when there is none (another drive on Windows).
+    """
+    try:
+        return os.path.relpath(target, folder).replace(os.sep, "/")
+    except ValueError:
+        return str(target)
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    """True if ``path`` lies inside ``folder`` (both normalised; case ignored where the OS does)."""
+    a, b = os.path.normcase(os.path.normpath(path)), os.path.normcase(os.path.normpath(folder))
+    return a.startswith(b.rstrip(os.sep) + os.sep)
+
+
+def _help_destination(source: Path, help_dir: Path, taken: set[Path]) -> Path:
+    """A file name in ``help_dir`` for a copy of ``source``: its own name, numbered if another file has it.
+
+    A file of that name with the same content is reused (no second copy).
+    """
+    candidate, n = help_dir / source.name, 2
+    while candidate in taken or (candidate.exists() and not filecmp.cmp(candidate, source, shallow=False)):
+        candidate = help_dir / f"{source.stem} ({n}){source.suffix}"
+        n += 1
+    return candidate
+
+
+def relocate_mode(mode: Mode, old_folder: Path, new_folder: Path) -> tuple[Mode, list[tuple[Path, Path]]]:
+    """Prepare a mode for a new place (*Move into own folder*, *Save as…* under another name).
+
+    Relative paths are rewritten so they still point to the same files.
+    Help images inside ``old_folder`` are to be **copied** into
+    ``new_folder/help/`` (the new mode then has its own); the others keep
+    pointing where they did. Absolute paths stay as they are.
+
+    Args:
+        mode: The mode, paths as written for ``old_folder``.
+        old_folder: Folder its relative paths count from now.
+        new_folder: Folder of the new mode file.
+
+    Returns:
+        The rewritten mode, and the ``(source, target)`` image copies to make
+        (see :func:`copy_files`); a target that already holds the same file is not listed.
+    """
+    changes: dict[str, object] = {}
+    for name in PATH_FIELDS:
+        text = getattr(mode, name)
+        if text and not Path(text).expanduser().is_absolute():
+            changes[name] = path_text(resolve_path(text, old_folder), new_folder)
+    copies: list[tuple[Path, Path]] = []
+    targets: dict[Path, Path] = {}  # source -> its copy: an image several columns use is copied once
+    inputs: dict[str, InputSpec] = {}
+    for column, spec in mode.inputs.items():
+        images: list[str] = []
+        for text in spec.help_images:
+            if Path(text).expanduser().is_absolute():
+                images.append(text)
+                continue
+            source = resolve_path(text, old_folder)
+            if source.is_file() and _inside(source, old_folder):
+                target = targets.get(source)
+                if target is None:
+                    target = _help_destination(source, new_folder / HELP_FOLDER, set(targets.values()))
+                    targets[source] = target
+                    if not target.exists():
+                        copies.append((source, target))
+                images.append(f"{HELP_FOLDER}/{target.name}")
+            else:
+                images.append(path_text(source, new_folder))  # missing or elsewhere: still the same file
+        inputs[column] = spec.model_copy(update={"help_images": images})
+    changes["inputs"] = inputs
+    return mode.model_copy(update=changes), copies
+
+
+def copy_files(copies: list[tuple[Path, Path]]) -> None:
+    """Make the copies :func:`relocate_mode` asks for (creating folders).
+
+    Raises:
+        ModeError: If a file cannot be copied.
+    """
+    for source, target in copies:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        except OSError as exc:
+            raise ModeError(f"Cannot copy {source} to {target}: {exc.strerror or exc}") from exc
+
+
+def copy_help_image(source: Path, mode_folder: Path) -> str:
+    """Take a help image into a mode: *Add image…* in the editor.
+
+    An image inside the mode's folder is used where it is; one from elsewhere
+    is copied into the mode's ``help/`` folder (a same-named different file
+    gets a number), so the mode folder holds everything it needs.
+
+    Args:
+        source: The chosen image (absolute).
+        mode_folder: The mode's folder.
+
+    Returns:
+        The path to write in the mode, relative to ``mode_folder``.
+
+    Raises:
+        ModeError: If the file is not an image type a help image may have, is
+            missing, or cannot be copied.
+    """
+    if source.suffix.lower() not in HELP_IMAGE_TYPES:
+        raise ModeError(f"Not a help image type ({', '.join(HELP_IMAGE_TYPES)}): {source.name}")
+    if not source.is_file():
+        raise ModeError(f"Image not found: {source}")
+    if _inside(source, mode_folder):
+        return path_text(source, mode_folder)
+    target = _help_destination(source, mode_folder / HELP_FOLDER, set())
+    if not target.exists():
+        copy_files([(source, target)])
+    return f"{HELP_FOLDER}/{target.name}"
+
+
+def move_into_folder(modes_folder: Path, name: str) -> Path:
+    """Turn an old single-file mode into a mode with its own folder.
+
+    ``<modes>/<Name>.json`` becomes ``<modes>/<Name>/mode.json``; the help
+    images it names from the modes folder are copied into ``<Name>/help/``
+    (other modes may use them too, so they are not moved), and relative paths
+    are rewritten so they still point to the same files.
+
+    Args:
+        modes_folder: The modes folder.
+        name: The mode.
+
+    Returns:
+        The new mode file.
+
+    Raises:
+        ModeError: If the name is not allowed, the mode is not a single file,
+            the folder already holds a mode, or a file cannot be read, copied or written.
+    """
+    problem = mode_name_problem(name)
+    if problem:
+        raise ModeError(problem)
+    old = modes_folder / f"{name.strip()}{MODE_SUFFIX}"
+    new = modes_folder / name.strip() / MODE_FILE_NAME
+    if new.exists():
+        raise ModeError(f"Mode '{name.strip()}' already has its own folder: {new.parent}")
+    if not old.is_file():
+        raise ModeError(f"Mode file not found: {old}")
+    mode, copies = relocate_mode(load_mode(old), modes_folder, new.parent)
+    copy_files(copies)
+    save_mode(mode, new)
+    try:
+        old.unlink()
+    except OSError as exc:
+        # Both now exist and the folder wins, so the mode works; only the old file is left over.
+        raise ModeError(f"Moved, but the old file could not be removed: {old} ({exc.strerror or exc})") from exc
+    return new
 
 
 def help_image_path(mode: Mode, folder: Path, column: str, index: int) -> Path:

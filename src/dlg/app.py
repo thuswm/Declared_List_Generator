@@ -36,8 +36,9 @@ from dlg.layout import (
 )
 from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
-    HELP_IMAGE_TYPES, InputSpec, LayoutSpec, ModeError, apply_mode, effective_settings, help_image_path,
-    layout_from_spec, list_modes, load_mode, mode_path, parse_mode, save_mode, spec_from_layout,
+    HELP_IMAGE_TYPES, InputSpec, LayoutSpec, Mode, ModeError, apply_mode, copy_files, copy_help_image,
+    effective_settings, help_image_path, in_own_folder, layout_from_spec, list_modes, load_mode, mode_path,
+    move_into_folder, parse_mode, relocate_mode, save_mode, spec_from_layout,
 )
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
@@ -166,14 +167,16 @@ class ModeInfo(BaseModel):
     """A mode file in the modes folder.
 
     Attributes:
-        name: Mode name (file name without ``.json``).
+        name: Mode name (its folder's name, or the file name without ``.json``).
         description: Its description.
         error: Why it cannot be used ('' if it can).
+        in_folder: True for a mode in its own folder, False for an old single file.
     """
 
     name: str
     description: str = ""
     error: str = ""
+    in_folder: bool = True
 
 
 class InUse(BaseModel):
@@ -240,16 +243,24 @@ class ModeFile(BaseModel):
     """A mode's contents for the editor (``GET``/``PUT /api/modes/file``).
 
     Attributes:
-        name: Mode name (file name without ``.json``).
+        name: Mode name (its folder's name, or the file name without ``.json``).
         mode: The fields as in the file (see :class:`dlg.modes.Mode`); paths as written.
         overwrite: On ``PUT``: replace an existing mode of that name (otherwise 409).
+        from_name: On ``PUT``: the mode the editor's relative paths count from
+            ('' = a new mode). Saving under another name rewrites them for the
+            new folder and copies help images along (*Save as…*).
         path: The file (responses only).
+        folder: Folder its relative paths count from (responses only).
+        in_folder: True if the mode has its own folder (responses only).
     """
 
     name: str = Field(max_length=200)
     mode: dict[str, Any]
     overwrite: bool = False
+    from_name: str = Field(default="", max_length=200)
     path: str = ""
+    folder: str = ""
+    in_folder: bool = True
 
 
 class ModeColumnsRequest(BaseModel):
@@ -257,9 +268,44 @@ class ModeColumnsRequest(BaseModel):
 
     Attributes:
         mode: The mode as edited (not saved yet).
+        name: The mode's name, whose folder its relative paths count from
+            ('' = a new mode: the modes folder).
     """
 
     mode: dict[str, Any]
+    name: str = Field(default="", max_length=200)
+
+
+class ModeNameRequest(BaseModel):
+    """Body of ``POST /api/modes/move-to-folder``.
+
+    Attributes:
+        name: The mode.
+    """
+
+    name: str = Field(max_length=200)
+
+
+class HelpImageCopyRequest(BaseModel):
+    """Body of ``POST /api/modes/help-image/copy``.
+
+    Attributes:
+        name: The (saved) mode the image is for.
+        path: The chosen image.
+    """
+
+    name: str = Field(max_length=200)
+    path: str = Field(max_length=1000)
+
+
+class HelpImageCopyResponse(BaseModel):
+    """Answer of ``POST /api/modes/help-image/copy``.
+
+    Attributes:
+        image: The path to write in the mode (relative to its folder).
+    """
+
+    image: str
 
 
 class LayoutImportRequest(BaseModel):
@@ -269,9 +315,11 @@ class LayoutImportRequest(BaseModel):
         mode: The mode as edited (its database, layout file and sheet are the defaults).
         file: Workbook to import from ('' = the mode's layout file, else its item database).
         sheet: Layout sheet name ('' = the mode's layout sheet setting).
+        name: The mode's name ('' = a new mode), see :class:`ModeColumnsRequest`.
     """
 
     mode: dict[str, Any]
+    name: str = Field(default="", max_length=200)
     file: str = Field(default="", max_length=1000)
     sheet: str = Field(default="", max_length=100)
 
@@ -1482,7 +1530,8 @@ def create_app(
         return ModesResponse(
             modes_dir=str(cfg.modes_dir) if cfg.modes_dir else "", selected=cfg.active_mode,
             active=settings.mode_name, warning=settings.warning,
-            modes=[ModeInfo(name=e.name, description=e.description, error=e.error) for e in list_modes(cfg.modes_dir)],
+            modes=[ModeInfo(name=e.name, description=e.description, error=e.error, in_folder=e.in_folder)
+                   for e in list_modes(cfg.modes_dir)],
             overrides=overrides, sessions_dir=str(now.sessions_dir),
             global_sessions_dir=str(now.global_sessions_dir) if now.global_sessions_dir else "",
             in_use=InUse(
@@ -1505,6 +1554,18 @@ def create_app(
             return mode_path(modes_folder(), name)
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def edited_folder(name: str) -> Path:
+        """Folder the relative paths of a mode being edited count from ('' = new mode: the modes folder)."""
+        return mode_file(name).parent if name.strip() else modes_folder()
+
+    def mode_file_response(path: Path, mode: Mode) -> ModeFile:
+        """Describe a mode file for the editor."""
+        folder = modes_folder()
+        own = in_own_folder(path, folder)
+        return ModeFile(name=path.parent.name if own else path.stem,
+                        mode=mode.model_dump(exclude={"kind", "schema_version"}), path=str(path),
+                        folder=str(path.parent), in_folder=own)
 
     @app.get("/api/modes", response_model=ModesResponse, dependencies=[Depends(require_local)])
     def get_modes() -> ModesResponse:
@@ -1566,7 +1627,7 @@ def create_app(
             mode = load_mode(path)
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return ModeFile(name=path.stem, mode=mode.model_dump(exclude={"kind", "schema_version"}), path=str(path))
+        return mode_file_response(path, mode)
 
     @app.put("/api/modes/file", response_model=ModeFile, dependencies=[Depends(require_local)])
     def put_mode_file(req: ModeFile) -> ModeFile:
@@ -1577,24 +1638,54 @@ def create_app(
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if path.exists() and not req.overwrite:
-            raise HTTPException(status_code=409, detail=f"A mode named '{path.stem}' already exists.")
+            raise HTTPException(status_code=409, detail=f"A mode named '{req.name.strip()}' already exists.")
+        copies: list[tuple[Path, Path]] = []
+        if req.from_name.strip() and req.from_name.strip() != req.name.strip():
+            # Save as: the paths were written for the other mode's folder.
+            old_folder = mode_file(req.from_name).parent
+            if old_folder != path.parent:
+                mode, copies = relocate_mode(mode, old_folder, path.parent)
         try:
+            copy_files(copies)
             save_mode(mode, path)
         except ModeError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
-        return ModeFile(name=path.stem, mode=mode.model_dump(exclude={"kind", "schema_version"}), path=str(path))
+        return mode_file_response(path, mode)
+
+    @app.post("/api/modes/move-to-folder", response_model=ModeFile, dependencies=[Depends(require_local)])
+    def post_move_to_folder(req: ModeNameRequest) -> ModeFile:
+        """Move an old single-file mode into its own folder (*Move into own folder* in the editor)."""
+        try:
+            path = move_into_folder(modes_folder(), req.name)
+            mode = load_mode(path)
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return mode_file_response(path, mode)
+
+    @app.post("/api/modes/help-image/copy", response_model=HelpImageCopyResponse,
+              dependencies=[Depends(require_local)])
+    def post_help_image_copy(req: HelpImageCopyRequest) -> HelpImageCopyResponse:
+        """Copy a chosen help image into a saved mode's ``help/`` folder (unless it is in its folder already)."""
+        path = mode_file(req.name)
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail=f"Mode '{req.name.strip()}' is not saved yet.")
+        try:
+            image = copy_help_image(_checked_path(req.path, "Help image"), path.parent)
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return HelpImageCopyResponse(image=image)
 
     @app.post("/api/modes/columns", response_model=ModeColumnsResponse, dependencies=[Depends(require_local)])
     def mode_columns(req: ModeColumnsRequest) -> ModeColumnsResponse:
         """List the input columns of the database and layout a mode (as edited) would use.
 
-        Relative paths are resolved against the modes folder, as for a saved mode.
+        Relative paths are resolved against the mode's folder, as for a saved mode.
         """
         try:
             mode = parse_mode(req.mode, "The mode")
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        now = apply_mode(cfg, mode, modes_folder())
+        now = apply_mode(cfg, mode, edited_folder(req.name))
         table, layout = load_data(now, (mode.layout, "the mode") if mode.layout is not None else None)
         inputs = [c.name for c in table.columns if c.user_input]
         if layout is not None:
@@ -1617,7 +1708,7 @@ def create_app(
             mode = parse_mode({**req.mode, "layout": None}, "The mode")
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        now = apply_mode(cfg, mode, modes_folder())
+        now = apply_mode(cfg, mode, edited_folder(req.name))
         if req.file.strip():
             path = _checked_path(req.file, "Layout file")
             if path.suffix.lower() != ".xlsx":
@@ -1649,7 +1740,7 @@ def create_app(
             mode = parse_mode(req.mode, "The mode")
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        now = apply_mode(cfg, mode, modes_folder())
+        now = apply_mode(cfg, mode, edited_folder(req.name))
         try:
             # The database's own columns: before the layout adds or marks input columns.
             database = source(now).load()

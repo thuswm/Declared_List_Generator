@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from dlg.app import create_app
 from dlg.config import Config, load_config
 from dlg.modes import (
-    MODE_KIND, InputSpec, Mode, ModeError, apply_mode, effective_settings, list_modes, load_mode, mode_name_problem,
-    mode_path, save_mode,
+    MODE_KIND, InputSpec, Mode, ModeError, apply_mode, copy_help_image, effective_settings, list_modes, load_mode,
+    mode_name_problem, mode_path, move_into_folder, save_mode,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -93,8 +93,12 @@ def test_mode_names_are_file_names(name: str, ok: bool) -> None:
 
 
 def test_mode_path(tmp_path: Path) -> None:
-    """<folder>/<name>.json; a bad name is refused."""
-    assert mode_path(tmp_path, " Rig ") == tmp_path / "Rig.json"
+    """<folder>/<name>/mode.json; an old single file while there is no folder; a bad name is refused."""
+    assert mode_path(tmp_path, " Rig ") == tmp_path / "Rig" / "mode.json"  # new: a folder
+    _write(tmp_path / "Rig.json", _mode())
+    assert mode_path(tmp_path, "Rig") == tmp_path / "Rig.json"
+    _write(tmp_path / "Rig" / "mode.json", _mode())
+    assert mode_path(tmp_path, "Rig") == tmp_path / "Rig" / "mode.json"  # the folder wins
     with pytest.raises(ModeError):
         mode_path(tmp_path, "../x")
 
@@ -107,9 +111,13 @@ def test_list_modes(tmp_path: Path) -> None:
     _write(folder / "broken.json", "{")
     _write(folder / "~beta.tmp", "x")
     _write(folder / "notes.txt", "x")
+    _write(folder / "Gamma" / "mode.json", _mode(description="G"))
+    _write(folder / "beta" / "mode.json", _mode(description="B in folder"))  # wins over beta.json
+    (folder / "help").mkdir()  # a folder without mode.json is not a mode
     entries = list_modes(folder)
-    assert [(e.name, e.description, bool(e.error)) for e in entries] == [
-        ("Alpha", "A", False), ("beta", "B", False), ("broken", "", True)]
+    assert [(e.name, e.description, bool(e.error), e.in_folder) for e in entries] == [
+        ("Alpha", "A", False, False), ("beta", "B in folder", False, True), ("broken", "", True, False),
+        ("Gamma", "G", False, True)]
     assert list_modes(None) == [] and list_modes(tmp_path / "missing") == []
 
 
@@ -122,7 +130,7 @@ def test_apply_mode_resolves_relative_paths_against_the_mode_folder(tmp_path: Pa
     folder = tmp_path / "share" / "modes"
     mode = Mode(items_file="../data/rig.xlsx", id_column="TC ID", template_file=str(tmp_path / "t.docx"))
     result = apply_mode(personal, mode, folder)
-    assert result.items_file == folder / "../data/rig.xlsx"
+    assert result.items_file == tmp_path / "share" / "data" / "rig.xlsx"  # ".." resolved
     assert result.template_file == tmp_path / "t.docx"
     assert result.id_column == "TC ID"
     assert result.sessions_dir == tmp_path / "my sessions"
@@ -240,7 +248,7 @@ def test_api_modes_list_and_switch(tmp_path: Path) -> None:
     assert (state["selected"], state["active"], state["warning"]) == ("Other", "Other", "")
     # The mode sets the database (so the layout too) and My sessions.
     assert state["overrides"] == ["items_file", "sessions_dir", "table_layout_file"]
-    assert state["sessions_dir"] == str(modes / "../sessions")
+    assert state["sessions_dir"] == str(tmp_path / "share" / "sessions")
     assert client.get("/api/items").json()["source"] == "rig items.xlsx"
 
     r = client.put("/api/modes/active", json={"name": "Broken"})
@@ -278,7 +286,8 @@ def test_api_mode_editor_round_trip(tmp_path: Path) -> None:
                                         "inputs": {"Checked by": {"options": ["Ann", "Bob"], "only_options": True}}}}
     r = client.put("/api/modes/file", json=body)
     assert r.status_code == 200, r.text
-    assert r.json()["path"] == str(tmp_path / "share" / "modes" / "New one.json")
+    assert r.json()["path"] == str(tmp_path / "share" / "modes" / "New one" / "mode.json")
+    assert r.json()["in_folder"] and r.json()["folder"] == str(tmp_path / "share" / "modes" / "New one")
     got = client.get("/api/modes/file", params={"name": "New one"}).json()
     assert got["mode"]["description"] == "D"
     assert got["mode"]["inputs"]["Checked by"] == {"options": ["Ann", "Bob"], "only_options": True, "default": "",
@@ -507,6 +516,85 @@ def test_api_browse_lists_image_files(tmp_path: Path) -> None:
 
 def test_example_mode_has_help(tmp_path: Path) -> None:
     """The example mode shows the help feature (text only: no images in the repository)."""
-    mode = load_mode(ROOT / "modes" / "Example.json")
+    mode = load_mode(ROOT / "modes" / "Example" / "mode.json")
     assert mode.inputs["Serial number"].help and mode.inputs["Checked by"].help
     assert not any(spec.help_images for spec in mode.inputs.values())
+
+
+# ---- modes in their own folders (0.13.0) ------------------------------------------
+
+def _png(path: Path, content: bytes = b"\x89PNG one") -> Path:
+    """A small file with a .png name (DLG does not look inside help images)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def test_move_into_folder_rewrites_paths_and_copies_help_images(tmp_path: Path) -> None:
+    """<Name>.json → <Name>/mode.json; images from the modes folder copied into help/, the rest still found."""
+    modes = tmp_path / "share" / "modes"
+    _png(modes / "help" / "codes.png")
+    _png(modes / "pics" / "codes.png", b"other")  # same name, different file: numbered
+    outside = _png(tmp_path / "elsewhere" / "far.png")
+    _write(modes / "Rig.json", _mode(items_file="../data/rig.xlsx", template_file=str(tmp_path / "t.docx"), inputs={
+        "Code": {"help_images": ["help/codes.png", "pics/codes.png", "../../elsewhere/far.png", "help/gone.png",
+                                 str(outside)]},
+        "Class": {"help_images": ["help/codes.png"]}}))  # the same image in two columns: one copy
+    new = move_into_folder(modes, "Rig")
+    assert new == modes / "Rig" / "mode.json" and not (modes / "Rig.json").exists()
+    mode = load_mode(new)
+    assert mode.items_file == "../../data/rig.xlsx" and mode.template_file == str(tmp_path / "t.docx")
+    assert mode.inputs["Code"].help_images == [
+        "help/codes.png", "help/codes (2).png", "../../../elsewhere/far.png", "../help/gone.png", str(outside)]
+    assert mode.inputs["Class"].help_images == ["help/codes.png"]
+    assert sorted(f.name for f in (modes / "Rig" / "help").iterdir()) == ["codes (2).png", "codes.png"]
+    assert (modes / "Rig" / "help" / "codes (2).png").read_bytes() == b"other"
+    assert (modes / "help" / "codes.png").is_file()  # copied, not moved: other modes may use it
+    assert apply_mode(Config(), mode, new.parent).items_file == tmp_path / "share" / "data" / "rig.xlsx"
+    with pytest.raises(ModeError, match="already has its own folder"):
+        _write(modes / "Rig.json", _mode())
+        move_into_folder(modes, "Rig")
+    with pytest.raises(ModeError, match="not found"):
+        move_into_folder(modes, "Nope")
+
+
+def test_copy_help_image(tmp_path: Path) -> None:
+    """From outside: copied into help/ (same file reused, other file numbered); inside: used where it is."""
+    folder = tmp_path / "modes" / "Rig"
+    picked = _png(tmp_path / "pics" / "a.png")
+    assert copy_help_image(picked, folder) == "help/a.png"
+    assert copy_help_image(picked, folder) == "help/a.png"  # the same file again: no second copy
+    assert copy_help_image(_png(tmp_path / "other" / "a.png", b"x"), folder) == "help/a (2).png"
+    assert copy_help_image(_png(folder / "img" / "b.png"), folder) == "img/b.png"
+    with pytest.raises(ModeError, match="help image type"):
+        copy_help_image(_write(tmp_path / "x.txt", "x"), folder)
+    with pytest.raises(ModeError, match="not found"):
+        copy_help_image(tmp_path / "missing.png", folder)
+
+
+def test_api_folder_modes_move_save_as_and_copy(tmp_path: Path) -> None:
+    """The editor's endpoints: move into a folder, Save as with paths kept, copy an image, folder-relative columns."""
+    client = _client(tmp_path, "Other")
+    modes = tmp_path / "share" / "modes"
+    assert client.get("/api/modes").json()["modes"][0]["in_folder"] is False
+    got = client.get("/api/modes/file", params={"name": "Other"}).json()
+    assert (got["in_folder"], got["folder"]) == (False, str(modes))
+    moved = client.post("/api/modes/move-to-folder", json={"name": "Other"}).json()
+    assert moved["in_folder"] and moved["mode"]["items_file"] == "../../data/rig items.xlsx"
+    assert client.get("/api/items").json()["source"] == "rig items.xlsx"  # the active mode still works
+    assert client.post("/api/modes/move-to-folder", json={"name": "Other"}).status_code == 400
+    # Columns of the mode as edited count from its folder.
+    r = client.post("/api/modes/columns", json={"name": "Other", "mode": moved["mode"]})
+    assert r.status_code == 200, r.text
+    # Save as: the new folder's paths point to the same files; images in the old folder are copied.
+    _png(modes / "Other" / "help" / "x.png")
+    mode = {**moved["mode"], "inputs": {"Checked by": {"help_images": ["help/x.png"]}}}
+    r = client.put("/api/modes/file", json={"name": "Copy", "mode": mode, "from_name": "Other"})
+    assert r.status_code == 200, r.text
+    assert r.json()["mode"]["items_file"] == "../../data/rig items.xlsx"
+    assert (modes / "Copy" / "help" / "x.png").is_file()
+    # Add image: copied into the saved mode's help folder; an unsaved mode is refused.
+    picked = _png(tmp_path / "pick.png")
+    r = client.post("/api/modes/help-image/copy", json={"name": "Copy", "path": str(picked)})
+    assert r.json() == {"image": "help/pick.png"} and (modes / "Copy" / "help" / "pick.png").is_file()
+    assert client.post("/api/modes/help-image/copy", json={"name": "Unsaved", "path": str(picked)}).status_code == 404

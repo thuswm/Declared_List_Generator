@@ -291,9 +291,11 @@
       <label for="mode-pick">Mode</label>
       <select id="mode-pick"></select>
       <span id="mode-file" class="muted small path"></span>
+      <button id="mode-move-btn" type="button" hidden
+              title="Old single-file mode: give it its own folder with its help images">Move into own folder</button>
     </div>
-    <p class="muted small">Empty fields use each user's own setting. Relative paths count from the modes folder
-      (<span id="mode-folder"></span>), so the folder can be shared or moved as a whole.</p>
+    <p class="muted small">Empty fields use each user's own setting. Relative paths count from the mode's folder
+      (<span id="mode-folder" class="path"></span>), so the folder can be shared or moved as a whole.</p>
     <div id="mode-fields"></div>
     <div class="row">
       <span class="label-like">Table layout</span>

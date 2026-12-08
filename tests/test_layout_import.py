@@ -95,7 +95,7 @@ def test_api_import_from_the_modes_layout_file(tmp_path: Path) -> None:
     # The result is a valid layout for the mode file.
     saved = client.put("/api/modes/file", json={"name": "Rig", "mode": {**mode, "layout": body["layout"]}})
     assert saved.status_code == 200, saved.text
-    assert json.loads((tmp_path / "modes" / "Rig.json").read_text(encoding="utf-8"))["schema_version"] == 2
+    assert json.loads((tmp_path / "modes" / "Rig" / "mode.json").read_text(encoding="utf-8"))["schema_version"] == 2
 
 
 def test_api_import_from_a_chosen_file_and_sheet(tmp_path: Path) -> None:

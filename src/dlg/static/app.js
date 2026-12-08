@@ -107,7 +107,7 @@ const el = {
   modeDialog: $('mode-dialog'), modePick: $('mode-pick'), modeFile: $('mode-file'), modeFolder: $('mode-folder'),
   modeFields: $('mode-fields'), modeColumnsBtn: $('mode-columns-btn'), modeColumnsNote: $('mode-columns-note'),
   modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
-  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'),
+  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'), modeMove: $('mode-move-btn'),
   inputLists: $('input-lists'),
   modeLayoutNote: $('mode-layout-note'), modeLayoutBtn: $('mode-layout-btn'),
   le: $('layout-editor'), leSource: $('le-source'), leImport: $('le-import'), leImportFile: $('le-import-file'),
@@ -2006,7 +2006,8 @@ async function reloadForMode(what) {
  * The mode editor's state: the mode's name ('' = new, not saved yet), its last input specs, the
  * layout's input columns, and the mode's table layout (kept as it is: edited in its own view).
  */
-const modeEditor = { name: '', inputs: {}, columns: [], layout: null };
+// folder: where its relative paths count from ('' = new mode); inFolder: false for an old single-file mode.
+const modeEditor = { name: '', inputs: {}, columns: [], layout: null, folder: '', inFolder: true };
 
 /** Build the editor's field rows once (labels, inputs, Browse buttons). */
 function buildModeFields() {
@@ -2057,7 +2058,6 @@ async function openModeEditor(fresh = false) {
     showStatus('Set the modes folder in Settings first.', 'error');
     return;
   }
-  el.modeFolder.textContent = state.modes.modes_dir;
   el.modeDialog.showModal();
   await editMode(fresh ? '' : state.modes.active || state.modes.selected || '');
 }
@@ -2069,9 +2069,11 @@ async function openModeEditor(fresh = false) {
 async function editMode(name) {
   el.modeError.hidden = true;
   let mode = {};
+  let file = null;
   if (name) {
     try {
-      mode = (await api(`/api/modes/file?${new URLSearchParams({ name })}`)).mode;
+      file = await api(`/api/modes/file?${new URLSearchParams({ name })}`);
+      ({ mode } = file);
     } catch (err) {
       el.modeError.textContent = err.message;
       el.modeError.hidden = false;
@@ -2079,15 +2081,15 @@ async function editMode(name) {
     }
   }
   modeEditor.name = name;
+  showModePlace(file);
   modeEditor.inputs = mode.inputs || {};
   modeEditor.columns = [];
   modeEditor.layout = mode.layout ?? null;
   renderModeLayoutNote();
   const options = [new Option('New mode', '')];
-  for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
+  for (const m of state.modes.modes) options.push(new Option(m.in_folder ? m.name : `${m.name} (single file)`, m.name));
   el.modePick.replaceChildren(...options);
   el.modePick.value = name;
-  el.modeFile.textContent = name ? `${name}.json` : 'not saved yet';
   for (const input of el.modeFields.querySelectorAll('[data-key]')) {
     const value = mode[input.dataset.key];
     input.value = value === null || value === undefined ? '' : String(value);
@@ -2095,6 +2097,37 @@ async function editMode(name) {
   el.modeColumnsNote.textContent = '';
   renderModeInputs();
   if (name) readModeColumns(); // fill in the columns the mode's layout has
+}
+
+/**
+ * Show where the mode in the editor is stored, and offer to move an old single-file mode into a folder.
+ * @param {{path: string, folder: string, in_folder: boolean}|null} file The server's answer (null = new mode).
+ */
+function showModePlace(file) {
+  modeEditor.folder = file?.folder || '';
+  modeEditor.inFolder = file ? file.in_folder : true;
+  el.modeFile.textContent = file ? file.path : 'not saved yet';
+  el.modeFolder.textContent = file ? file.folder : `${state.modes.modes_dir}, then its own folder once saved`;
+  el.modeMove.hidden = !file || file.in_folder;
+}
+
+/** Move the old single-file mode in the editor into a folder of its own (unsaved edits are dropped). */
+async function moveModeIntoFolder() {
+  const name = modeEditor.name;
+  if (!window.confirm(`Move mode "${name}" into its own folder?\n\nIts file goes to "${name}/mode.json" in the `
+    + 'modes folder; help images it uses from the modes folder are copied into its help folder. Paths are '
+    + 'adjusted so they still point to the same files.\n\nUnsaved changes in the editor are lost.')) return;
+  el.modeError.hidden = true;
+  try {
+    await sendJson('/api/modes/move-to-folder', 'POST', { name });
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return;
+  }
+  await loadModes();
+  await editMode(name);
+  showStatus(`Mode "${name}" now has its own folder.`, 'ok');
 }
 
 /** Collect the mode from the editor's fields and input rows. */
@@ -2188,17 +2221,44 @@ function helpEditor(tr, name, spec) {
   draw(spec.help_images || []);
   const add = make('button', 'Add image…');
   add.type = 'button';
-  add.title = 'An image inside the modes folder is stored relative to it, so the folder can be shared or moved';
+  add.title = "An image from outside the mode's folder can be copied into its help folder, so the folder holds everything";
   add.addEventListener('click', () => openBrowse({
     title: `Choose a help image for ${name} (.png, .jpg, .gif, .svg, .webp)`, files: true, ext: 'image',
-    start: state.modes?.modes_dir || '',
-    onChoose: (path) => {
-      const image = relativeTo(path, state.modes?.modes_dir || '');
+    start: modeEditor.folder || state.modes?.modes_dir || '',
+    onChoose: async (path) => {
+      const image = await helpImageFor(path);
       const images = JSON.parse(tr.dataset.images);
-      if (!images.includes(image)) draw([...images, image]);
+      if (image && !images.includes(image)) draw([...images, image]);
     },
   }));
   return [text, list, add];
+}
+
+/**
+ * The path to write for a chosen help image: relative inside the mode's folder; from elsewhere,
+ * copied into the mode's help folder if the user agrees (else the full path).
+ * @param {string} path The chosen file.
+ * @returns {Promise<string>} The path for the mode ('' if copying failed).
+ */
+async function helpImageFor(path) {
+  if (!modeEditor.name) {
+    // The status bar is behind the dialog: say it in the dialog.
+    el.modeError.textContent = 'Image kept as a full path: save the mode first to copy images into its own folder.';
+    el.modeError.hidden = false;
+    return path;
+  }
+  const inside = relativeTo(path, modeEditor.folder);
+  if (inside !== path) return inside;
+  if (!window.confirm(`Copy "${baseName(path)}" into the help folder of mode "${modeEditor.name}"?\n\n`
+    + `(${modeEditor.folder} › help)\n\n`
+    + 'Cancel uses the image where it is (full path).')) return path;
+  try {
+    return (await sendJson('/api/modes/help-image/copy', 'POST', { name: modeEditor.name, path })).image;
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return '';
+  }
 }
 
 /** Ask the server which input columns the mode (as edited) has, and add rows for them. */
@@ -2207,7 +2267,7 @@ async function readModeColumns() {
   modeEditor.inputs = mode.inputs; // keep what was typed
   el.modeColumnsNote.textContent = 'Reading…';
   try {
-    const result = await sendJson('/api/modes/columns', 'POST', { mode });
+    const result = await sendJson('/api/modes/columns', 'POST', { mode, name: modeEditor.name });
     modeEditor.columns = result.input_columns;
     el.modeColumnsNote.textContent = `From ${result.source}`;
   } catch (err) {
@@ -2227,10 +2287,11 @@ async function saveMode(asNew, errorBox = el.modeError) {
   errorBox.hidden = true;
   let name = modeEditor.name;
   if (asNew || !name) {
-    name = (window.prompt('Name of the mode (it becomes the file name):', name) || '').trim();
+    name = (window.prompt('Name of the mode (it becomes the folder name):', name) || '').trim();
     if (!name) return false;
   }
-  const body = { name, mode: collectMode(), overwrite: name === modeEditor.name };
+  // from_name: the relative paths were written for that mode's folder (Save as… adjusts them).
+  const body = { name, mode: collectMode(), overwrite: name === modeEditor.name, from_name: modeEditor.name };
   let saved;
   try {
     try {
@@ -2249,10 +2310,10 @@ async function saveMode(asNew, errorBox = el.modeError) {
   modeEditor.layout = saved.mode.layout ?? null;
   await loadModes();
   const options = [new Option('New mode', '')];
-  for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
+  for (const m of state.modes.modes) options.push(new Option(m.in_folder ? m.name : `${m.name} (single file)`, m.name));
   el.modePick.replaceChildren(...options);
   el.modePick.value = saved.name;
-  el.modeFile.textContent = `${saved.name}.json`;
+  showModePlace(saved);
   renderModeLayoutNote();
   if (saved.name === state.modes.active) {
     await reloadForMode(`Saved mode "${saved.name}" (in use)`);
@@ -2647,7 +2708,7 @@ async function previewLayout() {
   const mode = { ...collectMode(), layout: layoutEditor.draft };
   let result;
   try {
-    result = await sendJson('/api/modes/layout-preview', 'POST', { mode });
+    result = await sendJson('/api/modes/layout-preview', 'POST', { mode, name: modeEditor.name });
   } catch (err) {
     if (ticket !== layoutEditor.ticket) return;
     el.leError.textContent = err.message;
@@ -2677,7 +2738,7 @@ async function importLayout(file = '', sheet = '') {
   if (layoutEditor.draft && !window.confirm('Replace the current table layout with the one from Excel?')) return;
   el.leError.hidden = true;
   try {
-    const result = await sendJson('/api/modes/import-layout', 'POST', { mode: collectMode(), file, sheet });
+    const result = await sendJson('/api/modes/import-layout', 'POST', { mode: collectMode(), file, sheet, name: modeEditor.name });
     layoutEditor.draft = compactLayout(result.layout);
     layoutEditor.rect = null;
     el.leState.textContent = `Imported from ${result.source} (not saved yet)`;
@@ -2817,6 +2878,7 @@ function bindModeEvents() {
   el.modeColumnsBtn.addEventListener('click', readModeColumns);
   el.modeSave.addEventListener('click', () => saveMode(false));
   el.modeSaveAs.addEventListener('click', () => saveMode(true));
+  el.modeMove.addEventListener('click', moveModeIntoFolder);
   el.modeClose.addEventListener('click', () => el.modeDialog.close());
 }
 
