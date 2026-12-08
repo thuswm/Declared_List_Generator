@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
-  modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
+  modeNotice, currentModeName, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion, clampHelpWidth, helpPlacement, HELP_MIN_WIDTH,
   layoutColumnLabel, layoutColumnHeading, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
@@ -556,4 +556,13 @@ test('helpPlacement keeps the cell left of the drawer, or opens it on the left',
     maxScroll: 264, cellLeft: 557.2, cellRight: 762 }), { side: 'left', scrollLeft: 264 });
   // A cell scrolled out on the left comes back (drawer right).
   assert.deepEqual(helpPlacement({ ...base, scrollLeft: 200, cellLeft: -50, cellRight: 100 }), { side: 'right', scrollLeft: 130 });
+});
+
+test('currentModeName finds a renamed mode by a former name', () => {
+  const modes = [{ name: 'Bench', former_names: ['Rig'] }, { name: 'Rig2' }, { name: 'Old', former_names: ['Rig2'] }];
+  assert.equal(currentModeName('Rig', modes), 'Bench');
+  assert.equal(currentModeName('Rig2', modes), 'Rig2'); // a mode with that name now wins
+  assert.equal(currentModeName('Gone', modes), 'Gone');
+  assert.equal(currentModeName('', modes), '');
+  assert.equal(currentModeName(null, modes), null);
 });

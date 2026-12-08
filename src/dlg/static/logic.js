@@ -413,6 +413,17 @@ export function parseOptions(text) {
 }
 
 /**
+ * The current name of the mode a session (or setting) names: a renamed mode keeps its former names.
+ * @param {string|null|undefined} name The name as saved.
+ * @param {Array<{name: string, former_names?: string[]}>} modes The modes in the modes folder.
+ * @returns {string|null|undefined} The mode's name now, or `name` unchanged if no mode has or had it.
+ */
+export function currentModeName(name, modes) {
+  if (!name || modes.some((m) => m.name === name)) return name;
+  return modes.find((m) => (m.former_names || []).includes(name))?.name ?? name;
+}
+
+/**
  * Notice for a loaded session that was saved with a different mode than the one in use.
  * @param {string|null|undefined} sessionMode Mode recorded in the session ('' = none; null = not recorded,
  *   i.e. saved before DLG 0.9.0).

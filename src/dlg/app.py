@@ -38,7 +38,7 @@ from dlg.models import Column, Item, ItemTable, Session
 from dlg.modes import (
     HELP_IMAGE_TYPES, InputSpec, LayoutSpec, Mode, ModeError, apply_mode, copy_files, copy_help_image,
     effective_settings, help_image_path, in_own_folder, layout_from_spec, list_modes, load_mode, mode_path,
-    move_into_folder, parse_mode, relocate_mode, save_mode, spec_from_layout,
+    move_into_folder, parse_mode, relocate_mode, rename_mode, save_mode, spec_from_layout,
 )
 from dlg.opener import OpenError, Opener, open_path
 from dlg.review import DIFFERENT, OK, UNKNOWN, review_document
@@ -171,12 +171,14 @@ class ModeInfo(BaseModel):
         description: Its description.
         error: Why it cannot be used ('' if it can).
         in_folder: True for a mode in its own folder, False for an old single file.
+        former_names: Names it had before being renamed (sessions may still use them).
     """
 
     name: str
     description: str = ""
     error: str = ""
     in_folder: bool = True
+    former_names: list[str] = Field(default_factory=list)
 
 
 class InUse(BaseModel):
@@ -284,6 +286,18 @@ class ModeNameRequest(BaseModel):
     """
 
     name: str = Field(max_length=200)
+
+
+class ModeRenameRequest(BaseModel):
+    """Body of ``POST /api/modes/rename``.
+
+    Attributes:
+        name: The mode's current name.
+        new_name: Its new name.
+    """
+
+    name: str = Field(max_length=200)
+    new_name: str = Field(max_length=200)
 
 
 class HelpImageCopyRequest(BaseModel):
@@ -1522,15 +1536,33 @@ def create_app(
                 raise HTTPException(status_code=500, detail=str(exc)) from exc
         return current_settings()
 
+    def save_active_mode(name: str) -> None:
+        """Set ``active_mode`` and save the settings (memory and file stay in step; 500 if it cannot be saved)."""
+        old = cfg.active_mode
+        cfg.active_mode = name
+        if config_path is not None:
+            try:
+                save_config(cfg, config_path)
+            except ConfigError as exc:
+                cfg.active_mode = old
+                raise HTTPException(status_code=500, detail=str(exc)) from exc
+
     def modes_state() -> ModesResponse:
         """Describe the modes folder, the selected and the active mode, and what the mode replaces."""
         settings = effective_settings(cfg)
+        if settings.mode_name and settings.mode_name != cfg.active_mode.strip():
+            # The selected mode was renamed (here or by someone sharing the folder): follow it.
+            try:
+                save_active_mode(settings.mode_name)
+            except HTTPException:
+                pass  # still found by its former name next time
         now, mode = settings.config, settings.mode
         overrides = mode.sets() if mode is not None else []
         return ModesResponse(
             modes_dir=str(cfg.modes_dir) if cfg.modes_dir else "", selected=cfg.active_mode,
             active=settings.mode_name, warning=settings.warning,
-            modes=[ModeInfo(name=e.name, description=e.description, error=e.error, in_folder=e.in_folder)
+            modes=[ModeInfo(name=e.name, description=e.description, error=e.error, in_folder=e.in_folder,
+                            former_names=list(e.former_names))
                    for e in list_modes(cfg.modes_dir)],
             overrides=overrides, sessions_dir=str(now.sessions_dir),
             global_sessions_dir=str(now.global_sessions_dir) if now.global_sessions_dir else "",
@@ -1585,14 +1617,7 @@ def create_app(
                 load_mode(mode_file(name))
             except ModeError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-        old = cfg.active_mode
-        cfg.active_mode = name
-        if config_path is not None:
-            try:
-                save_config(cfg, config_path)
-            except ConfigError as exc:
-                cfg.active_mode = old  # keep memory and file in step
-                raise HTTPException(status_code=500, detail=str(exc)) from exc
+        save_active_mode(name)
         return modes_state()
 
     @app.get("/api/modes/help-image", dependencies=[Depends(require_local)])
@@ -1639,6 +1664,12 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if path.exists() and not req.overwrite:
             raise HTTPException(status_code=409, detail=f"A mode named '{req.name.strip()}' already exists.")
+        if req.from_name.strip() == req.name.strip() and path.is_file() and "former_names" not in req.mode:
+            # The editor does not show the former names: saving the mode keeps them (Save as… starts fresh).
+            try:
+                mode = mode.model_copy(update={"former_names": load_mode(path).former_names})
+            except ModeError:
+                pass  # the file being replaced is broken: nothing to keep
         copies: list[tuple[Path, Path]] = []
         if req.from_name.strip() and req.from_name.strip() != req.name.strip():
             # Save as: the paths were written for the other mode's folder.
@@ -1660,6 +1691,18 @@ def create_app(
             mode = load_mode(path)
         except ModeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return mode_file_response(path, mode)
+
+    @app.post("/api/modes/rename", response_model=ModeFile, dependencies=[Depends(require_local)])
+    def post_rename_mode(req: ModeRenameRequest) -> ModeFile:
+        """Rename a mode (folder or old single file); DLG stays in it if it is the active mode."""
+        try:
+            path = rename_mode(modes_folder(), req.name, req.new_name)
+            mode = load_mode(path)
+        except ModeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if cfg.active_mode.strip() == req.name.strip():
+            save_active_mode(req.new_name.strip())
         return mode_file_response(path, mode)
 
     @app.post("/api/modes/help-image/copy", response_model=HelpImageCopyResponse,

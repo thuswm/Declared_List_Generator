@@ -395,6 +395,8 @@ class Mode(BaseModel):
         inputs: Options and defaults per input column name.
         layout: The Word table layout made in DLG's editor (None = from the
             layout file/sheet as without a mode).
+        former_names: Names the mode had before it was renamed, so sessions
+            and settings that name it the old way still find it (newest last).
     """
 
     model_config = ConfigDict(extra="ignore")  # fields of newer versions do not block older DLGs
@@ -414,6 +416,17 @@ class Mode(BaseModel):
     empty_input_text: str = ""
     inputs: dict[str, InputSpec] = Field(default_factory=dict)
     layout: LayoutSpec | None = None
+    former_names: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("former_names")
+    @classmethod
+    def _former_names(cls, names: list[str]) -> list[str]:
+        """Stripped, without empty ones and repeats (first kept)."""
+        cleaned: list[str] = []
+        for name in (n.strip() for n in names):
+            if name and name not in cleaned:
+                cleaned.append(name)
+        return cleaned
 
     @field_validator(*PATH_FIELDS, *TEXT_FIELDS, "description")
     @classmethod
@@ -479,6 +492,7 @@ class ModeEntry:
         description: Its description ('' if unreadable).
         error: Why it cannot be used ('' if it can).
         in_folder: True for a mode in its own folder, False for an old single file.
+        former_names: Names it had before being renamed.
     """
 
     name: str
@@ -486,6 +500,7 @@ class ModeEntry:
     description: str = ""
     error: str = ""
     in_folder: bool = True
+    former_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -632,6 +647,8 @@ def save_mode(mode: Mode, path: Path) -> None:
     for name in FORMAT_FIELDS:
         if data[name] in (None, ""):
             del data[name]  # not set: the file stays as an older DLG wrote it
+    if not data["former_names"]:
+        del data["former_names"]  # never renamed: written as an older DLG wrote it
     if mode.layout is None:
         del data["layout"]  # and version 1: DLG 0.9.0 can still use the mode
     else:
@@ -683,8 +700,77 @@ def list_modes(folder: Path | None) -> list[ModeEntry]:
         except ModeError as exc:
             entries.append(ModeEntry(name=name, path=path, error=str(exc), in_folder=own))
             continue
-        entries.append(ModeEntry(name=name, path=path, description=mode.description, in_folder=own))
+        entries.append(ModeEntry(name=name, path=path, description=mode.description, in_folder=own,
+                                 former_names=tuple(mode.former_names)))
     return entries
+
+
+def find_mode(folder: Path, name: str) -> tuple[str, Path]:
+    """Find a mode by its name, or by a name it had before being renamed.
+
+    Args:
+        folder: The modes folder.
+        name: The name (e.g. from a session or ``active_mode``).
+
+    Returns:
+        ``(current name, file)``; for a name no mode has or had, the name and
+        the file it would have (which does not exist).
+
+    Raises:
+        ModeError: If the name is not usable as a file or folder name.
+    """
+    path = mode_path(folder, name)
+    if path.is_file():
+        return name.strip(), path
+    for entry in list_modes(folder):
+        if name.strip() in entry.former_names:
+            return entry.name, entry.path
+    return name.strip(), path
+
+
+def rename_mode(modes_folder: Path, old: str, new: str) -> Path:
+    """Rename a mode: its folder (or old single file), remembering the old name.
+
+    The old name is added to ``former_names``, so sessions saved under it
+    still find the mode.
+
+    Args:
+        modes_folder: The modes folder.
+        old: Current name.
+        new: New name.
+
+    Returns:
+        The mode file under its new name.
+
+    Raises:
+        ModeError: If a name is not allowed, the mode is missing or unreadable,
+            the new name is taken, or the rename or the save fails.
+    """
+    problem = mode_name_problem(new)
+    if problem:
+        raise ModeError(problem)
+    old, new = old.strip(), new.strip()
+    path = mode_path(modes_folder, old)
+    if not path.is_file():
+        raise ModeError(f"Mode '{old}' not found in {modes_folder}.")
+    if new == old:
+        raise ModeError("The new name is the same as the old one.")
+    mode = load_mode(path)  # refuse a broken file before moving anything
+    own = in_own_folder(path, modes_folder)
+    current = path.parent if own else path
+    target = modes_folder / new if own else modes_folder / f"{new}{MODE_SUFFIX}"
+    for taken in (modes_folder / new, modes_folder / f"{new}{MODE_SUFFIX}"):
+        # A case-only change finds the mode itself on Windows (names ignore case there).
+        if taken.exists() and not os.path.samefile(taken, current):
+            raise ModeError(f"A mode or folder named '{new}' already exists in {modes_folder}.")
+    try:
+        os.rename(current, target)
+    except OSError as exc:
+        raise ModeError(f"Cannot rename {current} to {target}: {exc.strerror or exc}") from exc
+    renamed = target / MODE_FILE_NAME if own else target
+    former = [n for n in mode.former_names if n not in (old, new)] + [old]
+    save_mode(mode.model_copy(update={"former_names": former}), renamed)
+    return renamed
 
 
 def resolve_path(text: str, folder: Path) -> Path:
@@ -932,7 +1018,8 @@ def effective_settings(personal: Config) -> EffectiveSettings:
                                  warning=f"Mode '{name}' is selected, but no modes folder is set; "
                                          "your own settings are used.")
     try:
-        path = mode_path(personal.modes_dir, name)
+        # A renamed mode is still found under the name these settings were saved with.
+        name, path = find_mode(personal.modes_dir, name)
         mode = load_mode(path)
     except ModeError as exc:
         return EffectiveSettings(config=personal, warning=f"Mode '{name}' cannot be used: {exc} "

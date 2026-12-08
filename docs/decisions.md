@@ -3,6 +3,13 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-08 – Rename a mode (0.13.0 step 6)
+- *Rename…* in the mode editor (saved modes only) → `POST /api/modes/rename` → `rename_mode`: renames the mode's **folder** (or the old single file `<Name>.json`, which stays a single file) with `os.rename`, then adds the old name to **`former_names`** in the mode file (newest last; the new name is removed from it, so renaming back and forth stays tidy). Refused: a name that is not allowed, the same name, a taken name (a folder **or** a `<Name>.json`), a missing or unreadable mode. A case-only change is allowed (`os.path.samefile`, as Windows finds the mode itself under the new spelling).
+- `former_names` is left out of the file when empty (older DLGs ignore it anyway). The editor does not show it, so `PUT /api/modes/file` **keeps** the file's former names when a mode is saved under its own name; *Save as…* starts with none (a copy must not claim the old names).
+- Old names are resolved in three places: `find_mode` in `effective_settings` (an `active_mode` that names the old mode, e.g. on another computer sharing the folder, still uses it; `modes_state` then **writes the new name into that user's settings**); `currentModeName` in `logic.js` for a loaded session (no "saved with another mode" notice) and for its *Switch to mode* button. A mode that now has the name wins over one that had it before.
+- Renaming the active mode keeps DLG in it: the server updates `active_mode`. Unsaved edits in the editor are dropped (the prompt says so).
+- Checked in headless Firefox (scratch folder mode "Rig", active, a session saved under it): *Rename…* "Bench" → folder renamed, `former_names: ["Rig"]`, `config.toml` `active_mode = "Bench"`, Mode tab shows Bench; the session loads without a notice; with No mode, the notice offers *Switch to mode "Bench"*, which switches and selects the 2 items again.
+
 ## 2026-12-08 – Each mode in its own folder (0.13.0 step 5)
 - A mode is now `<modes>/<Name>/mode.json`, help images in `<Name>/help/`; the **name is the folder name**. Old single files `<modes>/<Name>.json` still work. If both exist, the **folder wins** (`mode_path`, `list_modes`); a sub-folder without `mode.json` (e.g. the old shared `help/`) is not a mode. **New modes are always written as folders.** DLG 0.12.0 and older do not see folder modes.
 - Relative paths count from the mode file's folder (as before: for a single file that is the modes folder). `resolve_path` now normalises (`os.path.normpath`), so `../../data/x.xlsx` also works from a folder that does not exist yet (Linux needs every folder of a path to exist).

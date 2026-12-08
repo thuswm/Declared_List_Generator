@@ -13,7 +13,7 @@ from dlg.app import create_app
 from dlg.config import Config, load_config
 from dlg.modes import (
     MODE_KIND, InputSpec, Mode, ModeError, apply_mode, copy_help_image, effective_settings, list_modes, load_mode,
-    mode_name_problem, mode_path, move_into_folder, save_mode,
+    mode_name_problem, mode_path, move_into_folder, rename_mode, save_mode,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -598,3 +598,67 @@ def test_api_folder_modes_move_save_as_and_copy(tmp_path: Path) -> None:
     r = client.post("/api/modes/help-image/copy", json={"name": "Copy", "path": str(picked)})
     assert r.json() == {"image": "help/pick.png"} and (modes / "Copy" / "help" / "pick.png").is_file()
     assert client.post("/api/modes/help-image/copy", json={"name": "Unsaved", "path": str(picked)}).status_code == 404
+
+
+# ---- renaming a mode (0.13.0) ---------------------------------------------------
+
+def test_rename_mode_folder_and_single_file(tmp_path: Path) -> None:
+    """The folder (or old single file) is renamed; the old name is remembered; taken names are refused."""
+    modes = tmp_path / "modes"
+    _write(modes / "Rig" / "mode.json", _mode(description="R"))
+    _png(modes / "Rig" / "help" / "a.png")
+    _write(modes / "Old.json", _mode())
+    _write(modes / "Taken" / "mode.json", _mode())
+    new = rename_mode(modes, "Rig", " Rig 2 ")
+    assert new == modes / "Rig 2" / "mode.json" and (modes / "Rig 2" / "help" / "a.png").is_file()
+    assert not (modes / "Rig").exists() and load_mode(new).former_names == ["Rig"]
+    new = rename_mode(modes, "Rig 2", "Rig 3")
+    assert load_mode(new).former_names == ["Rig", "Rig 2"]
+    assert load_mode(rename_mode(modes, "Rig 3", "Rig")).former_names == ["Rig 2", "Rig 3"]  # back again
+    assert rename_mode(modes, "Old", "Older") == modes / "Older.json"
+    for old, new_name, fragment in [("Older", "Taken", "already exists"), ("Older", "Rig", "already exists"),
+                                    ("Nope", "X", "not found"), ("Older", "Older", "same"), ("Older", "a/b", "not allowed")]:
+        with pytest.raises(ModeError, match=fragment):
+            rename_mode(modes, old, new_name)
+
+
+def test_former_names_find_the_mode(tmp_path: Path) -> None:
+    """Settings that still name the old mode use the renamed one; former names are left out of a fresh file."""
+    modes = tmp_path / "modes"
+    _write(modes / "Rig" / "mode.json", _mode(id_column="TC ID"))
+    assert "former_names" not in json.loads((modes / "Rig" / "mode.json").read_text(encoding="utf-8"))
+    save_mode(Mode(), modes / "Plain" / "mode.json")
+    assert "former_names" not in json.loads((modes / "Plain" / "mode.json").read_text(encoding="utf-8"))
+    rename_mode(modes, "Rig", "Bench")
+    settings = effective_settings(Config(modes_dir=modes, active_mode="Rig"))
+    assert (settings.mode_name, settings.config.id_column, settings.warning) == ("Bench", "TC ID", "")
+    assert [(e.name, e.former_names) for e in list_modes(modes)] == [("Bench", ("Rig",)), ("Plain", ())]
+
+
+def test_api_rename_keeps_the_active_mode_and_former_names(tmp_path: Path) -> None:
+    """Renaming the active mode keeps DLG in it; saving it keeps the former names; another user's setting follows."""
+    path = tmp_path / "config.toml"
+    cfg = load_config(path)
+    cfg.modes_dir = tmp_path / "modes"
+    _write(cfg.modes_dir / "Rig" / "mode.json", _mode(description="R"))
+    client = TestClient(create_app(cfg, config_path=path), client=LOCAL)
+    client.put("/api/modes/active", json={"name": "Rig"})
+    r = client.post("/api/modes/rename", json={"name": "Rig", "new_name": "Bench"})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Bench" and r.json()["mode"]["former_names"] == ["Rig"]
+    state = client.get("/api/modes").json()
+    assert (state["selected"], state["active"]) == ("Bench", "Bench") and load_config(path).active_mode == "Bench"
+    assert state["modes"][0]["former_names"] == ["Rig"]
+    assert client.put("/api/modes/file", json={"name": "Bench", "from_name": "Bench", "overwrite": True,
+                                                "mode": {"description": "B"}}).status_code == 200
+    assert load_mode(cfg.modes_dir / "Bench" / "mode.json").former_names == ["Rig"]
+    r = client.put("/api/modes/file", json={"name": "Copy", "from_name": "Bench", "mode": {"description": "C"}})
+    assert r.json()["mode"]["former_names"] == []  # a copy does not claim the old names
+    assert client.post("/api/modes/rename", json={"name": "Bench", "new_name": "Copy"}).status_code == 400
+    # Someone else's settings still say "Rig": DLG finds Bench and updates them.
+    other = tmp_path / "other.toml"
+    cfg2 = load_config(other)
+    cfg2.modes_dir, cfg2.active_mode = cfg.modes_dir, "Rig"
+    state = TestClient(create_app(cfg2, config_path=other), client=LOCAL).get("/api/modes").json()
+    assert (state["active"], state["selected"], state["warning"]) == ("Bench", "Bench", "")
+    assert load_config(other).active_mode == "Bench"

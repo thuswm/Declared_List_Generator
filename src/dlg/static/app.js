@@ -8,7 +8,7 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
+  sortSessions, suggestFileName, withUserValues, modeNotice, currentModeName, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
   clampHelpWidth, helpPlacement,
   layoutColumnLabel, layoutColumnHeading, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
@@ -107,7 +107,7 @@ const el = {
   modeDialog: $('mode-dialog'), modePick: $('mode-pick'), modeFile: $('mode-file'), modeFolder: $('mode-folder'),
   modeFields: $('mode-fields'), modeColumnsBtn: $('mode-columns-btn'), modeColumnsNote: $('mode-columns-note'),
   modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
-  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'), modeMove: $('mode-move-btn'),
+  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'), modeMove: $('mode-move-btn'), modeRename: $('mode-rename-btn'),
   inputLists: $('input-lists'),
   modeLayoutNote: $('mode-layout-note'), modeLayoutBtn: $('mode-layout-btn'),
   le: $('layout-editor'), leSource: $('le-source'), leImport: $('le-import'), leImportFile: $('le-import-file'),
@@ -890,7 +890,8 @@ function applySession(session, kind, path) {
   renderRows();
   const from = kind === 'user' ? '' : ` from ${LIBRARY_NAMES[kind]}`;
   const saveNote = kind === 'user' ? '' : ' Saving stores it in My sessions.';
-  const notice = modeNotice(session.mode, state.modes?.active || '');
+  // A session saved under a mode's former name belongs to the renamed mode.
+  const notice = modeNotice(currentModeName(session.mode, state.modes?.modes || []), state.modes?.active || '');
   const action = notice ? switchModeAction(session, kind, path) : null;
   if (unknown.length) {
     showStatus(`Loaded "${session.name}"${from}, but ${unknown.length} item(s) are not in the database `
@@ -912,8 +913,8 @@ function applySession(session, kind, path) {
  */
 function switchModeAction(session, kind, path) {
   const modes = state.modes;
-  const target = session.mode;
   if (!modes?.modes_dir) return null;
+  const target = currentModeName(session.mode, modes.modes);
   if (target && !modes.modes.some((m) => m.name === target && !m.error)) return null; // gone or broken
   return {
     label: target ? `Switch to mode "${target}"` : 'Switch to No mode',
@@ -2109,6 +2110,28 @@ function showModePlace(file) {
   el.modeFile.textContent = file ? file.path : 'not saved yet';
   el.modeFolder.textContent = file ? file.folder : `${state.modes.modes_dir}, then its own folder once saved`;
   el.modeMove.hidden = !file || file.in_folder;
+  el.modeRename.hidden = !file;
+}
+
+/** Rename the mode in the editor (its folder or old single file); unsaved edits are dropped. */
+async function renameMode() {
+  const name = modeEditor.name;
+  const answer = window.prompt(`New name for mode "${name}" (it becomes the folder name).\n\n`
+    + 'Sessions saved under the old name still find it. Unsaved changes in the editor are lost.', name);
+  const newName = (answer || '').trim();
+  if (!newName || newName === name) return;
+  el.modeError.hidden = true;
+  const wasActive = state.modes?.active === name;
+  try {
+    await sendJson('/api/modes/rename', 'POST', { name, new_name: newName });
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return;
+  }
+  await loadModes(); // the Mode tab shows the new name (DLG stays in it if it was in use)
+  await editMode(newName);
+  showStatus(`Renamed mode "${name}" to "${newName}"${wasActive ? ' (in use)' : ''}.`, 'ok');
 }
 
 /** Move the old single-file mode in the editor into a folder of its own (unsaved edits are dropped). */
@@ -2879,6 +2902,7 @@ function bindModeEvents() {
   el.modeSave.addEventListener('click', () => saveMode(false));
   el.modeSaveAs.addEventListener('click', () => saveMode(true));
   el.modeMove.addEventListener('click', moveModeIntoFolder);
+  el.modeRename.addEventListener('click', renameMode);
   el.modeClose.addEventListener('click', () => el.modeDialog.close());
 }
 
