@@ -126,9 +126,12 @@ A **mode** is the shared setup for one kind of declared list, so a team does
 not have to set it up by hand: item database, ID column, Word template, table
 layout file and sheet, session library folders, table font size, the text for
 empty input cells, and for each input (✎) column its options, default value
-and help (text and images). Each mode is a
-JSON file (`<name>.json`) in the **modes folder** (Settings → *Modes folder*,
-e.g. on a network drive).
+and help (text and images). Each mode is a **folder** in the **modes
+folder** (Settings → *Modes folder*, e.g. on a network drive):
+`<Name>/mode.json`, with its help images in `<Name>/help/`. The mode's name
+is the folder name. Modes from DLG 0.12.0 and older are single files
+(`<Name>.json`); they still work (marked *single file* in the editor), but
+DLG 0.12.0 and older do not see modes in folders.
 
 - Once a modes folder is set, the **Mode** tab shows a picker with *No mode*
   and the modes in the folder. Choosing one reloads the items and the session
@@ -142,9 +145,21 @@ e.g. on a network drive).
   it should set (empty = each user's own setting), **Read input columns** to
   list the input columns of its database and layout, and give each one
   options (one per line), *Only these* (a drop-down) and a default. **Save**,
-  or **Save as…** under a new name. Relative paths count from the modes
-  folder, so the folder can be shared or moved as a whole; *Browse…* gives
-  full paths.
+  or **Save as…** under a new name (a new folder with its own copies of the
+  help images; paths still point to the same database and template).
+  Relative paths count from the mode's folder, so the folder can be shared or
+  moved as a whole; *Browse…* gives full paths. The editor shows the mode's
+  file and folder.
+- **Move into own folder** (single-file modes only): moves `<Name>.json` to
+  `<Name>/mode.json`, copies the help images it uses from the modes folder
+  into `<Name>/help/` (copies, as other modes may share them) and adjusts
+  relative paths so they still point to the same files.
+- **Rename…** renames the mode's folder (or single file). It refuses a name
+  that is taken or not allowed. The mode remembers its old names
+  (`former_names`), so sessions saved under an old name still belong to it,
+  and a user whose settings still name the old mode is switched to the new
+  name. If it is the mode in use, DLG stays in it. Unsaved edits in the editor
+  are dropped by *Move* and *Rename* (they ask first).
 - A mode that names an item database but no layout file uses the layout
   sheet of that database (or the automatic table), not your own layout file.
   A mode can set the **table font size** (0 = the template's) and **Empty
@@ -168,12 +183,18 @@ e.g. on a network drive).
   choose a listed value to fix it.
 - **Help for input columns:** in the editor's *Help* column a mode can give
   an input column a help text and images (e.g. a table of the codes that go
-  into it; *Add image…* takes .png, .jpg, .gif, .svg or .webp and stores an
-  image inside the modes folder relative to it, e.g. `help/codes.png`, so
-  keep the images there). Such a column gets **ⓘ** in its header: it opens
-  the help next to the item table. The panel stays open while you type and
-  switches to the column you are filling in, if that one has help too; click
-  an image to see it full size. Values are **not checked** against the help.
+  into it). *Add image…* takes .png, .jpg, .gif, .svg or .webp: an image
+  inside the mode's folder is stored relative to it (e.g. `help/codes.png`);
+  one from elsewhere is **copied into the mode's `help/` folder** if you agree
+  (*Cancel* keeps its full path). A mode that is not saved yet keeps full
+  paths. A column with help gets **ⓘ** in its header: it opens the help in a
+  **drawer over the right side of the window**. The table scrolls sideways so
+  the cell you are filling in stays left of it; for the last columns, which
+  cannot scroll that far, the drawer opens on the left instead. Drag its
+  inner edge to change the width (remembered); ✕, ⓘ or Esc close it. It stays
+  open while you type and switches to the column you are filling in, if that
+  one has help too; click an image to see it full size. Values are **not
+  checked** against the help.
 - Saved sessions record the mode in use. Loading a session saved with
   another mode (or without one) shows a notice with a **Switch to mode "X"**
   button: it switches the mode and loads the session again, so items only
@@ -196,12 +217,17 @@ view. A mode's layout wins over any layout file or sheet; without a mode
   in DLG) or *blank* – and its **width** (relative: the table always fills the
   page width). ◀ ▶ move a column, ✕ removes it, **+ Add column** adds one. A
   name the database lacks stays visible with ⚠ (blank in Word, with a warning).
+- **Name:** a database or combined column can get a readable name, for
+  database names that are cryptic. DLG's item table shows it as the column
+  heading (hover: the database column; the parts of a combined column are
+  headed *Name (part)*), and it is the default text of the column's Word
+  header cell. Input columns are named by their input.
 - **Header:** click a cell to select it, **Shift+click** to select a block
   (it always takes in whole merged cells). Type its **text** (Enter = new
   line); **Merge** / **Split**; horizontal and vertical alignment; rotation
   (±90°); **+ Level above / below**, **Remove level**, and the height of the
-  selected level(s) in pt. A column's own header cell follows its source as
-  long as you have not written other text there.
+  selected level(s) in pt. A column's own header cell follows its source (or
+  name) as long as you have not written other text there.
 - Adding a column inside a merged header cell widens it; moving a column out
   of one is refused (split it first). The width line under the grid gives the
   Word table's width in cm; warnings and errors are shown there too.
@@ -248,7 +274,14 @@ afresh. Settings and
 browsing only work from the computer running the tool.
 
 1. Tick the items that belong on the declared list (click the checkbox or the
-   row). The header checkbox selects everything currently shown.
+   row). The header checkbox selects (or unselects) everything currently
+   shown; when that would change more than 5 rows it asks first, naming the
+   filter if one is active.
+   - **↶ Undo** / **↷ Redo** (or Ctrl+Z / Ctrl+Y, Ctrl+Shift+Z, outside text
+     boxes) undo selecting, unselecting, *Clear selection* and typed values
+     (one step per cell you typed in), up to 100 steps. The history starts
+     afresh when a session or document is loaded or the items are read again
+     (e.g. another mode).
    - **Search** looks in all shown columns (every word must match).
    - **Column filters** work like Excel's: click ▾ in a column header, tick the
      values to show (type in the box to narrow the list; Enter = OK). The list

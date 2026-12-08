@@ -36,7 +36,8 @@ body {
 .app-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; padding: .75rem 1.25rem 0; }
 h1 { font-size: 1.4rem; margin: 0; }
 h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
-main { padding: 1rem 1.25rem 2rem; display: grid; gap: 1rem; }
+/* minmax(0, 1fr): a wide table or toolbar must not make the page wider than the window. */
+main { padding: 1rem 1.25rem 2rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .5rem; }
 .row:last-child { margin-bottom: 0; }
@@ -95,7 +96,8 @@ button.danger { color: var(--danger); }
 .doc-name { font-weight: 600; overflow-wrap: anywhere; }
 .status.db-age { border-color: var(--danger); border-left-width: 4px; }
 
-.table-area { display: flex; gap: .75rem; align-items: flex-start; margin-top: .5rem; }
+/* Flex with min-width: 0 keeps a wide table scrolling inside its box instead of widening the page. */
+.table-area { display: flex; margin-top: .5rem; }
 .table-area > .table-wrap { flex: 1 1 auto; min-width: 0; margin-top: 0; }
 .table-wrap { max-height: max(20rem, calc(100vh - 17rem)); overflow: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: .5rem; }
 table { width: 100%; border-collapse: collapse; }
@@ -273,13 +275,29 @@ td.off-list .cell-input { border-color: var(--danger); color: var(--danger); }
 .le-header th.le-chosen { outline: 3px solid var(--accent); outline-offset: -3px; }
 .le-header td { cursor: default; }
 
-/* Help of an input column: a panel next to the table that stays open while typing. */
+/* Help of an input column: a drawer over the right (or left) side of the window that stays open
+   while typing (below the filter pop-up, z-index 10). Its width is set by app.js (--help-width,
+   dragged at the inner edge). */
 .help-btn { padding: 0 .35rem; line-height: 1.4; font-size: .85rem; color: var(--accent); }
 .help-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .help-panel {
-  flex: 0 0 min(26rem, 40%); max-height: max(20rem, calc(100vh - 17rem)); overflow: auto;
-  border: 1px solid var(--border); border-radius: 6px; padding: .6rem .75rem; background: var(--panel);
+  position: fixed; top: 0; bottom: 0; right: 0; z-index: 9; width: var(--help-width, min(26rem, 40vw));
+  display: flex; background: var(--panel);
+  border-left: 1px solid var(--border); box-shadow: -6px 0 18px rgb(0 0 0 / .18);
+  animation: help-in-right .18s ease-out;
 }
+.help-panel.left {
+  right: auto; left: 0; border-left: 0; border-right: 1px solid var(--border); box-shadow: 6px 0 18px rgb(0 0 0 / .18);
+  animation-name: help-in-left;
+}
+@keyframes help-in-right { from { transform: translateX(100%); } }
+@keyframes help-in-left { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .help-panel { animation: none; } }
+.help-body { flex: 1 1 auto; min-width: 0; overflow: auto; padding: .75rem 1rem; }
+/* The grip on the drawer's inner edge (left edge on the right side, right edge on the left side). */
+.help-resize { position: absolute; top: 0; bottom: 0; left: -3px; width: 8px; z-index: 1; cursor: ew-resize; touch-action: none; }
+.help-panel.left .help-resize { left: auto; right: -3px; }
+.help-resize:hover, .help-resize.dragging { background: var(--accent); opacity: .35; }
 .help-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .help-head h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .help-head button { padding: .1rem .5rem; }

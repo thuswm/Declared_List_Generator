@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
-  modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
-  layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
+  modeNotice, currentModeName, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
+  emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion, clampHelpWidth, helpPlacement, HELP_MIN_WIDTH,
+  layoutColumnLabel, layoutColumnHeading, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
 } from '../../src/dlg/static/logic.js';
@@ -351,6 +352,25 @@ test('layoutColumnLabel', () => {
   assert.equal(layoutColumnLabel({ blank: true }), '');
 });
 
+test('layoutColumnHeading: the readable name, else the label', () => {
+  assert.equal(layoutColumnHeading({ source: 'SUPP_NM', name: 'Supplier' }), 'Supplier');
+  assert.equal(layoutColumnHeading({ source: ['A', 'B'], name: '' }), 'A + B');
+  assert.equal(layoutColumnHeading({ input: 'Lot' }), 'Lot');
+});
+
+test('a readable name fills new header cells and follows while the cell shows the old heading', () => {
+  const added = insertLayoutColumn(grid(), 3, { source: 'SUPP_NM', name: 'Supplier', width: 8 });
+  assert.equal(covered(added)[1][3], 'Supplier');
+  assert.deepEqual(covered(explicitHeader({ columns: [{ source: 'A', name: 'Alpha' }], header: [], row_heights: [] })), [['Alpha']]);
+  const named = insertLayoutColumn(grid(), 3, { source: 'SUPP_NM', width: 8 });
+  named.columns[3].name = 'Supplier'; // typed in the Name field
+  relabelLayoutColumn(named, 3, 'SUPP_NM');
+  assert.equal(covered(named)[1][3], 'Supplier');
+  delete named.columns[3].name; // cleared again: back to the database column
+  relabelLayoutColumn(named, 3, 'Supplier');
+  assert.equal(covered(named)[1][3], 'SUPP_NM');
+});
+
 test('insertLayoutColumn: inside a merge widens it; at the edge adds cells, label at the bottom', () => {
   const inside = insertLayoutColumn(grid(), 1, { source: 'Supplier', width: 8 });
   assert.deepEqual(covered(inside), [['Item', 'Item', 'Item', 'Rating'], ['No.', 'Supplier', 'Name', 'Rating']]);
@@ -463,4 +483,86 @@ test('relativeTo: inside the folder relative, outside unchanged', () => {
   assert.equal(relativeTo('C:\\Data\\Modes\\help\\a.png', 'c:\\data\\modes'), 'help/a.png');
   assert.equal(relativeTo('\\\\srv\\share\\modes\\a.png', '\\\\SRV\\share\\modes'), 'a.png');
   assert.equal(relativeTo('D:\\x\\a.png', 'C:\\data\\modes'), 'D:\\x\\a.png');
+});
+
+test('undo history: record, undo, redo', () => {
+  let h = emptyHistory();
+  assert.equal(undoStep(h, 'x'), null);
+  assert.equal(redoStep(h, 'x'), null);
+  h = recordStep(h, 'a'); // state was a, now b
+  h = recordStep(h, 'b'); // now c
+  let r = undoStep(h, 'c');
+  assert.equal(r.snapshot, 'b');
+  r = undoStep(r.history, 'b');
+  assert.equal(r.snapshot, 'a');
+  assert.equal(undoStep(r.history, 'a'), null);
+  r = redoStep(r.history, 'a');
+  assert.equal(r.snapshot, 'b');
+  r = redoStep(r.history, 'b');
+  assert.equal(r.snapshot, 'c');
+  assert.equal(redoStep(r.history, 'c'), null);
+});
+
+test('undo history: a new change ends redo; the limit drops the oldest', () => {
+  let h = recordStep(emptyHistory(), 'a');
+  const r = undoStep(h, 'b');
+  h = recordStep(r.history, 'a'); // changed again after undo
+  assert.deepEqual(h.future, []);
+  h = emptyHistory();
+  for (let i = 0; i < 5; i += 1) h = recordStep(h, i, 3);
+  assert.deepEqual(h.past, [2, 3, 4]);
+});
+
+test('select-all question: only above 5 rows, names the filter', () => {
+  const none = { search: '', onlySelected: false, columns: {} };
+  assert.equal(selectAllQuestion(5, true, none), '');
+  assert.equal(selectAllQuestion(6, true, none), 'Select 6 items?');
+  assert.equal(selectAllQuestion(12, false, none), 'Unselect 12 items?');
+  const f = { search: ' pump ', onlySelected: true, columns: { Category: new Set(['A']), Supplier: new Set() } };
+  assert.equal(selectAllQuestion(7, false, f),
+    'Unselect 7 items shown with search "pump" and filter on Category, Supplier and selected only?');
+});
+
+test('clampHelpWidth keeps the drawer between the minimum and 80 % of the window', () => {
+  assert.equal(clampHelpWidth(null, 1600), 416);
+  assert.equal(clampHelpWidth(undefined, 800), 320); // default: 40 % of a small window
+  assert.equal(clampHelpWidth(100, 1600), HELP_MIN_WIDTH);
+  assert.equal(clampHelpWidth(1500, 1000), 800);
+  assert.equal(clampHelpWidth(500, 200), HELP_MIN_WIDTH); // never below the minimum
+  assert.equal(clampHelpWidth(Number.NaN, 1600), 416);
+});
+
+test('helpPlacement keeps the cell left of the drawer, or opens it on the left', () => {
+  const base = { areaLeft: 20, areaRight: 990, viewWidth: 1000, drawerWidth: 300, scrollLeft: 0, maxScroll: 500 };
+  // Already left of the drawer: nothing moves.
+  assert.deepEqual(helpPlacement({ ...base, cellLeft: 100, cellRight: 300 }), { side: 'right', scrollLeft: 0 });
+  // Under the drawer: the table scrolls so the cell ends 8 px before it (692).
+  assert.deepEqual(helpPlacement({ ...base, cellLeft: 600, cellRight: 800 }), { side: 'right', scrollLeft: 108 });
+  // Wider than the free space: its left edge stays at the table's edge.
+  assert.deepEqual(helpPlacement({ ...base, cellLeft: 300, cellRight: 1000 }), { side: 'right', scrollLeft: 280 });
+  // Last column, cannot scroll far enough: drawer on the left, nothing scrolls.
+  assert.deepEqual(helpPlacement({ ...base, maxScroll: 50, cellLeft: 750, cellRight: 950 }), { side: 'left', scrollLeft: 0 });
+  // On the left, a cell under the drawer scrolls back right when it can.
+  assert.deepEqual(helpPlacement({ ...base, scrollLeft: 400, maxScroll: 450, cellLeft: 250, cellRight: 990 }),
+    { side: 'left', scrollLeft: 342 });
+  // Too narrow for either: drawer right, table scrolled as far as it goes.
+  assert.deepEqual(helpPlacement({ ...base, viewWidth: 400, areaRight: 390, maxScroll: 10, cellLeft: 200, cellRight: 390 }),
+    { side: 'right', scrollLeft: 10 });
+  // On the left, a cell past the table's right edge scrolls into view.
+  assert.deepEqual(helpPlacement({ ...base, areaLeft: 21, areaRight: 788, viewWidth: 800, drawerWidth: 320, maxScroll: 264,
+    cellLeft: 617, cellRight: 822 }), { side: 'left', scrollLeft: 34 });
+  // Last column at full scroll, a fraction of a pixel past the edge: still fits on the left.
+  assert.deepEqual(helpPlacement({ ...base, areaLeft: 37, areaRight: 761.6, viewWidth: 800, drawerWidth: 320, scrollLeft: 264.3,
+    maxScroll: 264, cellLeft: 557.2, cellRight: 762 }), { side: 'left', scrollLeft: 264 });
+  // A cell scrolled out on the left comes back (drawer right).
+  assert.deepEqual(helpPlacement({ ...base, scrollLeft: 200, cellLeft: -50, cellRight: 100 }), { side: 'right', scrollLeft: 130 });
+});
+
+test('currentModeName finds a renamed mode by a former name', () => {
+  const modes = [{ name: 'Bench', former_names: ['Rig'] }, { name: 'Rig2' }, { name: 'Old', former_names: ['Rig2'] }];
+  assert.equal(currentModeName('Rig', modes), 'Bench');
+  assert.equal(currentModeName('Rig2', modes), 'Rig2'); // a mode with that name now wins
+  assert.equal(currentModeName('Gone', modes), 'Gone');
+  assert.equal(currentModeName('', modes), '');
+  assert.equal(currentModeName(null, modes), null);
 });

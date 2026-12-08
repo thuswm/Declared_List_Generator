@@ -413,6 +413,17 @@ export function parseOptions(text) {
 }
 
 /**
+ * The current name of the mode a session (or setting) names: a renamed mode keeps its former names.
+ * @param {string|null|undefined} name The name as saved.
+ * @param {Array<{name: string, former_names?: string[]}>} modes The modes in the modes folder.
+ * @returns {string|null|undefined} The mode's name now, or `name` unchanged if no mode has or had it.
+ */
+export function currentModeName(name, modes) {
+  if (!name || modes.some((m) => m.name === name)) return name;
+  return modes.find((m) => (m.former_names || []).includes(name))?.name ?? name;
+}
+
+/**
  * Notice for a loaded session that was saved with a different mode than the one in use.
  * @param {string|null|undefined} sessionMode Mode recorded in the session ('' = none; null = not recorded,
  *   i.e. saved before DLG 0.9.0).
@@ -471,6 +482,15 @@ export function layoutColumnLabel(column) {
 }
 
 /**
+ * The default header text of a layout column: its readable name if it has one, else its label.
+ * @param {{source?:string|string[]|null,input?:string,blank?:boolean,name?:string}} column A layout column.
+ * @returns {string} The heading.
+ */
+export function layoutColumnHeading(column) {
+  return column.name || layoutColumnLabel(column);
+}
+
+/**
  * Number of header rows of a layout (at least 1).
  * @param {{header:Array<{row:number,row_span?:number}>}} layout The layout.
  * @returns {number} The rows.
@@ -506,7 +526,7 @@ export function insertLayoutColumn(layout, index, column) {
   }
   const free = [...Array(rows).keys()].filter((r) => !covered.has(r));
   for (const r of free) {
-    const text = r === free[free.length - 1] ? layoutColumnLabel(column) : '';
+    const text = r === free[free.length - 1] ? layoutColumnHeading(column) : '';
     next.header.push({ row: r, col: index, row_span: 1, col_span: 1, text, align: 'left', valign: 'bottom', rotation: '' });
   }
   return next;
@@ -564,14 +584,14 @@ export function moveLayoutColumn(layout, index, delta) {
 }
 
 /**
- * After a column's source changed: if its own bottom header cell still shows the old label, show the
- * new one. Header text the user wrote (anything else) is kept.
+ * After a column's source or name changed: if its own bottom header cell still shows the old
+ * heading, show the new one. Header text the user wrote (anything else) is kept.
  * @param {object} layout The layout (changed in place).
  * @param {number} index The column.
- * @param {string} oldLabel Its label before the change.
+ * @param {string} oldLabel Its heading (layoutColumnHeading) before the change.
  */
 export function relabelLayoutColumn(layout, index, oldLabel) {
-  const label = layoutColumnLabel(layout.columns[index]);
+  const label = layoutColumnHeading(layout.columns[index]);
   // The lowest header cell over this column alone (a merged cell belongs to several columns).
   const own = layout.header
     .filter((c) => c.col === index && (c.col_span || 1) === 1)
@@ -595,7 +615,7 @@ const headerCell = (row, col, text = '', extra = {}) => ({
  */
 export function explicitHeader(layout) {
   const next = copyLayout(layout);
-  if (!next.header.length) next.header = next.columns.map((c, i) => headerCell(0, i, layoutColumnLabel(c)));
+  if (!next.header.length) next.header = next.columns.map((c, i) => headerCell(0, i, layoutColumnHeading(c)));
   return next;
 }
 
@@ -801,4 +821,118 @@ export function relativeTo(path, folder) {
   const base = `${norm(folder)}/`;
   if (!norm(path).startsWith(base)) return path;
   return path.slice(base.length).replace(/\\/g, '/');
+}
+
+/** Most steps the item table's undo history keeps. */
+export const UNDO_LIMIT = 100;
+
+/**
+ * An empty undo history.
+ * @returns {{past: Array, future: Array}} The history (past = undoable, newest last).
+ */
+export function emptyHistory() {
+  return { past: [], future: [] };
+}
+
+/**
+ * Record the state *before* a change, so it can be undone. A new change ends any redo.
+ * @param {{past: Array, future: Array}} history Current history (not modified).
+ * @param {*} snapshot The state before the change.
+ * @param {number} [limit] Most steps kept; the oldest are dropped.
+ * @returns {{past: Array, future: Array}} The new history.
+ */
+export function recordStep(history, snapshot, limit = UNDO_LIMIT) {
+  return { past: [...history.past, snapshot].slice(-limit), future: [] };
+}
+
+/**
+ * Undo one step.
+ * @param {{past: Array, future: Array}} history Current history (not modified).
+ * @param {*} current The state now (it becomes the redo step).
+ * @returns {{history: {past: Array, future: Array}, snapshot: *}|null} The state to return to, or null.
+ */
+export function undoStep(history, current) {
+  if (!history.past.length) return null;
+  return {
+    history: { past: history.past.slice(0, -1), future: [...history.future, current] },
+    snapshot: history.past.at(-1),
+  };
+}
+
+/**
+ * Redo one undone step.
+ * @param {{past: Array, future: Array}} history Current history (not modified).
+ * @param {*} current The state now (it becomes an undo step again).
+ * @returns {{history: {past: Array, future: Array}, snapshot: *}|null} The state to go to, or null.
+ */
+export function redoStep(history, current) {
+  if (!history.future.length) return null;
+  return {
+    history: { past: [...history.past, current], future: history.future.slice(0, -1) },
+    snapshot: history.future.at(-1),
+  };
+}
+
+/** The select-all box changes up to this many rows without asking. */
+export const SELECT_ALL_ASK_ABOVE = 5;
+
+/**
+ * The question the select-all box asks before changing many rows.
+ * @param {number} n Rows it would select or unselect.
+ * @param {boolean} on True to select, false to unselect.
+ * @param {{search: string, onlySelected: boolean, columns: Object<string, Set<string>>}} filter The filter in use.
+ * @returns {string} The question, or '' when n is small enough to change without asking.
+ */
+export function selectAllQuestion(n, on, filter) {
+  if (n <= SELECT_ALL_ASK_ABOVE) return '';
+  const parts = [];
+  if (filter.search.trim()) parts.push(`search "${filter.search.trim()}"`);
+  const columns = Object.keys(filter.columns || {});
+  if (columns.length) parts.push(`filter on ${columns.join(', ')}`);
+  if (filter.onlySelected) parts.push('selected only');
+  const shown = parts.length ? ` shown with ${parts.join(' and ')}` : '';
+  return `${on ? 'Select' : 'Unselect'} ${n} items${shown}?`;
+}
+
+/** Narrowest and default width of the help drawer, in CSS pixels. */
+export const HELP_MIN_WIDTH = 240;
+export const HELP_DEFAULT_WIDTH = 416;
+
+/**
+ * Keep a help drawer width usable on the current screen.
+ * @param {number|null|undefined} width Wanted width in pixels (not a number = the default).
+ * @param {number} viewWidth Width of the window.
+ * @returns {number} Width between HELP_MIN_WIDTH and 80 % of the window (never below the minimum).
+ */
+export function clampHelpWidth(width, viewWidth) {
+  const wanted = Number.isFinite(width) ? width : Math.min(HELP_DEFAULT_WIDTH, viewWidth * 0.4);
+  return Math.round(Math.max(HELP_MIN_WIDTH, Math.min(wanted, viewWidth * 0.8)));
+}
+
+/**
+ * Where the help drawer goes, and how far the table scrolls sideways, so the cell being
+ * filled in stays visible. The drawer prefers the right side and the table scrolls left to make
+ * room; when the table cannot scroll far enough (last columns), the drawer opens on the left.
+ * All positions are window pixels (as from getBoundingClientRect).
+ * @param {{cellLeft: number, cellRight: number, areaLeft: number, areaRight: number, viewWidth: number,
+ *   drawerWidth: number, scrollLeft: number, maxScroll: number, margin?: number}} p The cell, the
+ *   edges of the table's visible area, the window width, the drawer width and the table's
+ *   current and largest sideways scroll.
+ * @returns {{side: 'right'|'left', scrollLeft: number}} Drawer side and the table's new scroll.
+ */
+export function helpPlacement({
+  cellLeft, cellRight, areaLeft, areaRight, viewWidth, drawerWidth, scrollLeft, maxScroll, margin = 8,
+}) {
+  // Scroll needed to bring the cell between two edges; a cell wider than the gap shows its left part.
+  // Browsers measure in fractions of a pixel but scroll in whole ones: allow 1 px either way.
+  const fit = (lo, hi) => {
+    const to = scrollLeft + Math.min(Math.max(0, cellRight - hi), cellLeft - lo);
+    return { to: Math.min(Math.max(to, 0), maxScroll), ok: to >= -1 && to <= maxScroll + 1 };
+  };
+  const right = fit(areaLeft, Math.min(areaRight, viewWidth - drawerWidth - margin));
+  if (right.ok) return { side: 'right', scrollLeft: right.to };
+  const left = fit(Math.max(areaLeft, drawerWidth + margin), areaRight);
+  if (left.ok) return { side: 'left', scrollLeft: left.to };
+  // A window too narrow for both: keep the drawer right and show as much of the cell as possible.
+  return { side: 'right', scrollLeft: right.to };
 }

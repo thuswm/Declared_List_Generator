@@ -8,10 +8,11 @@ import {
   chooseFilter, currentLabel, emptyInputsText, errorMessage, filterItems, filterSessions, filterValues,
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
-  sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
-  layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
+  sortSessions, suggestFileName, withUserValues, modeNotice, currentModeName, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
+  clampHelpWidth, helpPlacement,
+  layoutColumnLabel, layoutColumnHeading, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
-  setRowHeight,
+  setRowHeight, emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion,
 } from './logic.js';
 
 /** Label shown for empty cells in a filter list. */
@@ -49,12 +50,16 @@ const state = {
   // From the last item load, for the Mode tab's summary: {layout, modified, inputs}; null before.
   itemsInfo: null,
   helpColumn: '', // input column whose help is shown ('' = panel closed)
+  // Undo/redo of the item table: steps {selected, userValues, label}. selected and userValues are
+  // never changed in place (setMany/setUserValue copy), so a step can keep them by reference.
+  history: emptyHistory(),
+  editingCell: '', // "id\ncolumn" of the cell whose typing is the newest step ('' = none)
 };
 
 const $ = (id) => document.getElementById(id);
 const el = {
   source: $('source'), status: $('status'), dbAge: $('db-age'), itemsDate: $('items-date'),
-  dbAgeDays: $('db-age-days'), rows: $('rows'), empty: $('empty'),
+  dbAgeDays: $('db-age-days'), rows: $('rows'), empty: $('empty'), undo: $('undo-btn'), redo: $('redo-btn'),
   search: $('search'), onlySelected: $('only-selected'), headRow: $('head-row'),
   clearFilters: $('clear-filters-btn'), panel: $('filter-panel'), panelTitle: $('filter-title'),
   panelQuery: $('filter-query'), panelAll: $('filter-all'), panelValues: $('filter-values'),
@@ -91,7 +96,8 @@ const el = {
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeNewBtn: $('mode-new-btn'), setupBtn: $('setup-btn'), setupDialog: $('setup-dialog'), setupClose: $('setup-close'),
   sessionPath: $('session-path'), helpPanel: $('help-panel'), helpTitle: $('help-title'), helpText: $('help-text'),
-  helpImages: $('help-images'), helpClose: $('help-close'), imageDialog: $('image-dialog'), imageFull: $('image-full'),
+  helpImages: $('help-images'), helpClose: $('help-close'), helpResize: $('help-resize'),
+  tableWrap: document.querySelector('.table-area > .table-wrap'), imageDialog: $('image-dialog'), imageFull: $('image-full'),
   inUse: $('in-use'), inUseRows: $('in-use-rows'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
@@ -101,7 +107,7 @@ const el = {
   modeDialog: $('mode-dialog'), modePick: $('mode-pick'), modeFile: $('mode-file'), modeFolder: $('mode-folder'),
   modeFields: $('mode-fields'), modeColumnsBtn: $('mode-columns-btn'), modeColumnsNote: $('mode-columns-note'),
   modeInputs: $('mode-inputs'), modeInputsEmpty: $('mode-inputs-empty'), modeError: $('mode-error'),
-  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'),
+  modeSaveAs: $('mode-save-as'), modeClose: $('mode-close'), modeSave: $('mode-save'), modeMove: $('mode-move-btn'), modeRename: $('mode-rename-btn'),
   inputLists: $('input-lists'),
   modeLayoutNote: $('mode-layout-note'), modeLayoutBtn: $('mode-layout-btn'),
   le: $('layout-editor'), leSource: $('le-source'), leImport: $('le-import'), leImportFile: $('le-import-file'),
@@ -345,6 +351,75 @@ function setDirty(value) {
   el.slDirty.hidden = !value;
 }
 
+// ---- Undo / redo (item table) ---------------------------------------------
+
+/**
+ * The item table's state as an undo step.
+ * @param {string} label What the change after this state does (shown on the buttons).
+ * @returns {{selected: Set<string>, userValues: object, label: string}} The step.
+ */
+function tableState(label) {
+  return { selected: state.selected, userValues: state.userValues, label };
+}
+
+/**
+ * Remember the table as it is now, just before a change, so the change can be undone.
+ * @param {string} label What the change does, e.g. "select DL-001".
+ */
+function rememberStep(label) {
+  state.history = recordStep(state.history, tableState(label));
+  state.editingCell = '';
+  updateUndoButtons();
+}
+
+/** Drop the undo history (a session or document was loaded, or the items were read again). */
+function forgetHistory() {
+  state.history = emptyHistory();
+  state.editingCell = '';
+  updateUndoButtons();
+}
+
+/** Enable the Undo/Redo buttons and name the step each would undo/redo. */
+function updateUndoButtons() {
+  const last = state.history.past.at(-1);
+  const next = state.history.future.at(-1);
+  el.undo.disabled = !last;
+  el.redo.disabled = !next;
+  el.undo.title = last ? `Undo: ${last.label} (Ctrl+Z)` : 'Nothing to undo';
+  el.redo.title = next ? `Redo: ${next.label} (Ctrl+Y)` : 'Nothing to redo';
+}
+
+/**
+ * Undo or redo one step of the item table.
+ * @param {boolean} redo True to redo, false to undo.
+ */
+function undoRedo(redo) {
+  const { history } = state;
+  const step = redo ? history.future.at(-1) : history.past.at(-1);
+  if (!step) return;
+  // The state now goes to the other list, under the same label: it is the same change seen from the other side.
+  const result = (redo ? redoStep : undoStep)(history, tableState(step.label));
+  state.history = result.history;
+  state.selected = result.snapshot.selected;
+  state.userValues = result.snapshot.userValues;
+  state.editingCell = '';
+  setDirty(true); // also after Save: the table no longer matches the saved session
+  renderRows();
+  updateUndoButtons();
+  showStatus(`${redo ? 'Redone' : 'Undone'}: ${step.label}.`);
+}
+
+/**
+ * Tell whether a key press belongs to a text field (its own Ctrl+Z undoes typing there).
+ * @param {EventTarget} target The element the key went to.
+ * @returns {boolean} True for text inputs, text areas, drop-downs and editable content.
+ */
+function isTextField(target) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || ['TEXTAREA', 'SELECT'].includes(target.tagName)) return true;
+  return target.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(target.type);
+}
+
 /** localStorage key of the open ribbon tab ('' = folded). */
 const RIBBON_KEY = 'dlg.ribbonTab';
 
@@ -376,10 +451,19 @@ function restoreTab() {
   openTab(el.tabs.some((t) => t.dataset.pane === name) ? name : '');
 }
 
+/**
+ * The heading DLG shows for a column: its readable name from the mode's layout, else its name.
+ * @param {string} name The column (value key).
+ * @returns {string} The heading.
+ */
+function columnHeading(name) {
+  return state.columns.find((c) => c.name === name)?.title || name;
+}
+
 /** Build the column headers (after the select-all checkbox), each with a filter button. */
 function renderHeader() {
   const check = el.headRow.firstElementChild;
-  el.headRow.replaceChildren(check, ...state.columns.map(({ name, user_input: userInput }) => {
+  el.headRow.replaceChildren(check, ...state.columns.map(({ name, user_input: userInput, title }) => {
     const th = make('th');
     th.scope = 'col';
     const inner = make('div', '', 'th-inner');
@@ -388,7 +472,9 @@ function renderHeader() {
     btn.dataset.column = name;
     btn.setAttribute('aria-haspopup', 'dialog');
     btn.setAttribute('aria-expanded', 'false');
-    const label = make('span', name);
+    // A readable name from the mode's table layout replaces a cryptic database name.
+    const label = make('span', title || name);
+    if (title) th.title = `Database column: ${name}`;
     if (userInput) {
       label.append(make('span', ' ✎', 'input-mark'));
       th.title = 'Typed by you for each selected item';
@@ -412,7 +498,7 @@ function renderHeader() {
 }
 
 /**
- * Show the help of an input column in the panel next to the table, or close it.
+ * Show the help of an input column in the drawer over the side of the window, or close it.
  * @param {string} column The input column ('' closes the panel).
  */
 function showHelp(column) {
@@ -443,6 +529,80 @@ function showHelp(column) {
   }));
   el.helpPanel.hidden = false;
   markHelpButtons();
+  placeHelp();
+}
+
+/** localStorage key of the help drawer's width in pixels (dragged by the user). */
+const HELP_WIDTH_KEY = 'dlg.helpWidth';
+
+/** The help drawer's width as stored last time (the default if none or storage is off). */
+function storedHelpWidth() {
+  try {
+    return clampHelpWidth(Number.parseFloat(localStorage.getItem(HELP_WIDTH_KEY) ?? ''), window.innerWidth);
+  } catch {
+    return clampHelpWidth(null, window.innerWidth);
+  }
+}
+
+/**
+ * Size the open help drawer and choose its side, scrolling the table sideways so the cell being
+ * filled in (or, without one, the header of the help's column) is not under the drawer.
+ * @param {number} [width] Drawer width in pixels (default: the stored width).
+ */
+function placeHelp(width = storedHelpWidth()) {
+  if (el.helpPanel.hidden) return;
+  const drawerWidth = clampHelpWidth(width, window.innerWidth);
+  el.helpPanel.style.setProperty('--help-width', `${drawerWidth}px`);
+  const active = document.activeElement;
+  const cell = (el.rows.contains(active) && active.classList.contains('cell-input'))
+    ? active.closest('td')
+    : el.headRow.querySelector(`.help-btn[data-help="${CSS.escape(state.helpColumn)}"]`)?.closest('th');
+  if (!cell) return;
+  const wrap = el.tableWrap;
+  const box = cell.getBoundingClientRect();
+  const area = wrap.getBoundingClientRect();
+  const place = helpPlacement({
+    // clientLeft/clientWidth: the visible area inside the border, without a vertical scrollbar.
+    cellLeft: box.left, cellRight: box.right, areaLeft: area.left + wrap.clientLeft,
+    areaRight: area.left + wrap.clientLeft + wrap.clientWidth,
+    viewWidth: document.documentElement.clientWidth, drawerWidth,
+    scrollLeft: wrap.scrollLeft, maxScroll: wrap.scrollWidth - wrap.clientWidth,
+  });
+  el.helpPanel.classList.toggle('left', place.side === 'left');
+  wrap.scrollLeft = place.scrollLeft;
+}
+
+/** Let the user drag the drawer's inner edge to change its width; the width is remembered. */
+function bindHelpResize() {
+  let dragging = false;
+  const widthAt = (x) => clampHelpWidth(
+    el.helpPanel.classList.contains('left') ? x : window.innerWidth - x, window.innerWidth);
+  el.helpResize.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    el.helpResize.setPointerCapture(e.pointerId);
+    el.helpResize.classList.add('dragging');
+    e.preventDefault(); // no text selection while dragging
+  });
+  el.helpResize.addEventListener('pointermove', (e) => {
+    // Only the width while dragging: the side and the table are settled when the drag ends.
+    if (dragging) el.helpPanel.style.setProperty('--help-width', `${widthAt(e.clientX)}px`);
+  });
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    el.helpResize.classList.remove('dragging');
+    const width = widthAt(e.clientX);
+    try {
+      localStorage.setItem(HELP_WIDTH_KEY, String(width));
+    } catch {
+      // Storage can be off (private mode); the width then just isn't remembered.
+    }
+    placeHelp(width);
+  };
+  el.helpResize.addEventListener('pointerup', end);
+  el.helpResize.addEventListener('pointercancel', end);
+  window.addEventListener('resize', () => placeHelp());
 }
 
 /** Mark the ⓘ of the column whose help is open. */
@@ -483,7 +643,7 @@ function openFilter(btn) {
     column, values, button: btn, query: '',
     checked: new Set(current ? values.filter((v) => current.has(v)) : values),
   };
-  el.panelTitle.textContent = `Filter: ${column}`;
+  el.panelTitle.textContent = `Filter: ${columnHeading(column)}`;
   el.panelQuery.value = '';
   el.panelClear.disabled = !current;
   renderFilterList();
@@ -722,6 +882,7 @@ function applySession(session, kind, path) {
   state.configurationName = session.configuration_name;
   state.userValues = session.user_values;
   setDirty(false);
+  forgetHistory();
   el.sessionName.value = session.name;
   el.configName.value = session.configuration_name;
   useSuggestedName(); // a loaded session brings its own name
@@ -729,7 +890,8 @@ function applySession(session, kind, path) {
   renderRows();
   const from = kind === 'user' ? '' : ` from ${LIBRARY_NAMES[kind]}`;
   const saveNote = kind === 'user' ? '' : ' Saving stores it in My sessions.';
-  const notice = modeNotice(session.mode, state.modes?.active || '');
+  // A session saved under a mode's former name belongs to the renamed mode.
+  const notice = modeNotice(currentModeName(session.mode, state.modes?.modes || []), state.modes?.active || '');
   const action = notice ? switchModeAction(session, kind, path) : null;
   if (unknown.length) {
     showStatus(`Loaded "${session.name}"${from}, but ${unknown.length} item(s) are not in the database `
@@ -751,8 +913,8 @@ function applySession(session, kind, path) {
  */
 function switchModeAction(session, kind, path) {
   const modes = state.modes;
-  const target = session.mode;
   if (!modes?.modes_dir) return null;
+  const target = currentModeName(session.mode, modes.modes);
   if (target && !modes.modes.some((m) => m.name === target && !m.error)) return null; // gone or broken
   return {
     label: target ? `Switch to mode "${target}"` : 'Switch to No mode',
@@ -792,6 +954,7 @@ async function openDocument(path, word = false) {
     const doc = await sendJson('/api/document/open', 'POST', { path, word });
     state.selected = new Set(doc.selected_ids);
     state.userValues = doc.user_values;
+    forgetHistory();
     state.sessionName = '';
     state.sessionKind = 'user';
     state.sessionPath = '';
@@ -1844,7 +2007,8 @@ async function reloadForMode(what) {
  * The mode editor's state: the mode's name ('' = new, not saved yet), its last input specs, the
  * layout's input columns, and the mode's table layout (kept as it is: edited in its own view).
  */
-const modeEditor = { name: '', inputs: {}, columns: [], layout: null };
+// folder: where its relative paths count from ('' = new mode); inFolder: false for an old single-file mode.
+const modeEditor = { name: '', inputs: {}, columns: [], layout: null, folder: '', inFolder: true };
 
 /** Build the editor's field rows once (labels, inputs, Browse buttons). */
 function buildModeFields() {
@@ -1895,7 +2059,6 @@ async function openModeEditor(fresh = false) {
     showStatus('Set the modes folder in Settings first.', 'error');
     return;
   }
-  el.modeFolder.textContent = state.modes.modes_dir;
   el.modeDialog.showModal();
   await editMode(fresh ? '' : state.modes.active || state.modes.selected || '');
 }
@@ -1907,9 +2070,11 @@ async function openModeEditor(fresh = false) {
 async function editMode(name) {
   el.modeError.hidden = true;
   let mode = {};
+  let file = null;
   if (name) {
     try {
-      mode = (await api(`/api/modes/file?${new URLSearchParams({ name })}`)).mode;
+      file = await api(`/api/modes/file?${new URLSearchParams({ name })}`);
+      ({ mode } = file);
     } catch (err) {
       el.modeError.textContent = err.message;
       el.modeError.hidden = false;
@@ -1917,15 +2082,15 @@ async function editMode(name) {
     }
   }
   modeEditor.name = name;
+  showModePlace(file);
   modeEditor.inputs = mode.inputs || {};
   modeEditor.columns = [];
   modeEditor.layout = mode.layout ?? null;
   renderModeLayoutNote();
   const options = [new Option('New mode', '')];
-  for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
+  for (const m of state.modes.modes) options.push(new Option(m.in_folder ? m.name : `${m.name} (single file)`, m.name));
   el.modePick.replaceChildren(...options);
   el.modePick.value = name;
-  el.modeFile.textContent = name ? `${name}.json` : 'not saved yet';
   for (const input of el.modeFields.querySelectorAll('[data-key]')) {
     const value = mode[input.dataset.key];
     input.value = value === null || value === undefined ? '' : String(value);
@@ -1933,6 +2098,59 @@ async function editMode(name) {
   el.modeColumnsNote.textContent = '';
   renderModeInputs();
   if (name) readModeColumns(); // fill in the columns the mode's layout has
+}
+
+/**
+ * Show where the mode in the editor is stored, and offer to move an old single-file mode into a folder.
+ * @param {{path: string, folder: string, in_folder: boolean}|null} file The server's answer (null = new mode).
+ */
+function showModePlace(file) {
+  modeEditor.folder = file?.folder || '';
+  modeEditor.inFolder = file ? file.in_folder : true;
+  el.modeFile.textContent = file ? file.path : 'not saved yet';
+  el.modeFolder.textContent = file ? file.folder : `${state.modes.modes_dir}, then its own folder once saved`;
+  el.modeMove.hidden = !file || file.in_folder;
+  el.modeRename.hidden = !file;
+}
+
+/** Rename the mode in the editor (its folder or old single file); unsaved edits are dropped. */
+async function renameMode() {
+  const name = modeEditor.name;
+  const answer = window.prompt(`New name for mode "${name}" (it becomes the folder name).\n\n`
+    + 'Sessions saved under the old name still find it. Unsaved changes in the editor are lost.', name);
+  const newName = (answer || '').trim();
+  if (!newName || newName === name) return;
+  el.modeError.hidden = true;
+  const wasActive = state.modes?.active === name;
+  try {
+    await sendJson('/api/modes/rename', 'POST', { name, new_name: newName });
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return;
+  }
+  await loadModes(); // the Mode tab shows the new name (DLG stays in it if it was in use)
+  await editMode(newName);
+  showStatus(`Renamed mode "${name}" to "${newName}"${wasActive ? ' (in use)' : ''}.`, 'ok');
+}
+
+/** Move the old single-file mode in the editor into a folder of its own (unsaved edits are dropped). */
+async function moveModeIntoFolder() {
+  const name = modeEditor.name;
+  if (!window.confirm(`Move mode "${name}" into its own folder?\n\nIts file goes to "${name}/mode.json" in the `
+    + 'modes folder; help images it uses from the modes folder are copied into its help folder. Paths are '
+    + 'adjusted so they still point to the same files.\n\nUnsaved changes in the editor are lost.')) return;
+  el.modeError.hidden = true;
+  try {
+    await sendJson('/api/modes/move-to-folder', 'POST', { name });
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return;
+  }
+  await loadModes();
+  await editMode(name);
+  showStatus(`Mode "${name}" now has its own folder.`, 'ok');
 }
 
 /** Collect the mode from the editor's fields and input rows. */
@@ -2026,17 +2244,44 @@ function helpEditor(tr, name, spec) {
   draw(spec.help_images || []);
   const add = make('button', 'Add image…');
   add.type = 'button';
-  add.title = 'An image inside the modes folder is stored relative to it, so the folder can be shared or moved';
+  add.title = "An image from outside the mode's folder can be copied into its help folder, so the folder holds everything";
   add.addEventListener('click', () => openBrowse({
     title: `Choose a help image for ${name} (.png, .jpg, .gif, .svg, .webp)`, files: true, ext: 'image',
-    start: state.modes?.modes_dir || '',
-    onChoose: (path) => {
-      const image = relativeTo(path, state.modes?.modes_dir || '');
+    start: modeEditor.folder || state.modes?.modes_dir || '',
+    onChoose: async (path) => {
+      const image = await helpImageFor(path);
       const images = JSON.parse(tr.dataset.images);
-      if (!images.includes(image)) draw([...images, image]);
+      if (image && !images.includes(image)) draw([...images, image]);
     },
   }));
   return [text, list, add];
+}
+
+/**
+ * The path to write for a chosen help image: relative inside the mode's folder; from elsewhere,
+ * copied into the mode's help folder if the user agrees (else the full path).
+ * @param {string} path The chosen file.
+ * @returns {Promise<string>} The path for the mode ('' if copying failed).
+ */
+async function helpImageFor(path) {
+  if (!modeEditor.name) {
+    // The status bar is behind the dialog: say it in the dialog.
+    el.modeError.textContent = 'Image kept as a full path: save the mode first to copy images into its own folder.';
+    el.modeError.hidden = false;
+    return path;
+  }
+  const inside = relativeTo(path, modeEditor.folder);
+  if (inside !== path) return inside;
+  if (!window.confirm(`Copy "${baseName(path)}" into the help folder of mode "${modeEditor.name}"?\n\n`
+    + `(${modeEditor.folder} › help)\n\n`
+    + 'Cancel uses the image where it is (full path).')) return path;
+  try {
+    return (await sendJson('/api/modes/help-image/copy', 'POST', { name: modeEditor.name, path })).image;
+  } catch (err) {
+    el.modeError.textContent = err.message;
+    el.modeError.hidden = false;
+    return '';
+  }
 }
 
 /** Ask the server which input columns the mode (as edited) has, and add rows for them. */
@@ -2045,7 +2290,7 @@ async function readModeColumns() {
   modeEditor.inputs = mode.inputs; // keep what was typed
   el.modeColumnsNote.textContent = 'Reading…';
   try {
-    const result = await sendJson('/api/modes/columns', 'POST', { mode });
+    const result = await sendJson('/api/modes/columns', 'POST', { mode, name: modeEditor.name });
     modeEditor.columns = result.input_columns;
     el.modeColumnsNote.textContent = `From ${result.source}`;
   } catch (err) {
@@ -2065,10 +2310,11 @@ async function saveMode(asNew, errorBox = el.modeError) {
   errorBox.hidden = true;
   let name = modeEditor.name;
   if (asNew || !name) {
-    name = (window.prompt('Name of the mode (it becomes the file name):', name) || '').trim();
+    name = (window.prompt('Name of the mode (it becomes the folder name):', name) || '').trim();
     if (!name) return false;
   }
-  const body = { name, mode: collectMode(), overwrite: name === modeEditor.name };
+  // from_name: the relative paths were written for that mode's folder (Save as… adjusts them).
+  const body = { name, mode: collectMode(), overwrite: name === modeEditor.name, from_name: modeEditor.name };
   let saved;
   try {
     try {
@@ -2087,10 +2333,10 @@ async function saveMode(asNew, errorBox = el.modeError) {
   modeEditor.layout = saved.mode.layout ?? null;
   await loadModes();
   const options = [new Option('New mode', '')];
-  for (const m of state.modes.modes) options.push(new Option(m.name, m.name));
+  for (const m of state.modes.modes) options.push(new Option(m.in_folder ? m.name : `${m.name} (single file)`, m.name));
   el.modePick.replaceChildren(...options);
   el.modePick.value = saved.name;
-  el.modeFile.textContent = `${saved.name}.json`;
+  showModePlace(saved);
   renderModeLayoutNote();
   if (saved.name === state.modes.active) {
     await reloadForMode(`Saved mode "${saved.name}" (in use)`);
@@ -2137,7 +2383,7 @@ function compactLayout(layout) {
   const copy = JSON.parse(JSON.stringify(layout));
   copy.columns = copy.columns.map((c) => {
     if (c.blank) return { blank: true, width: c.width };
-    if (c.source !== null && c.source !== undefined) return { source: c.source, width: c.width };
+    if (c.source !== null && c.source !== undefined) return { source: c.source, width: c.width, ...(c.name ? { name: c.name } : {}) };
     return { input: c.input || '', width: c.width };
   });
   return copy;
@@ -2325,6 +2571,22 @@ function layoutColumnRow(column, index) {
     detail.append(make('span', 'left empty in Word', 'muted small'));
   }
 
+  // A readable name only for database and combined columns: an input column is named by its input.
+  const nameCell = make('td');
+  if (kind.value === 'source' || kind.value === 'combined') {
+    const name = make('input');
+    name.type = 'text';
+    name.maxLength = 200;
+    name.dataset.role = 'name';
+    name.value = column.name || '';
+    name.placeholder = layoutColumnLabel(column) || 'Readable name';
+    name.title = 'Shown as the heading in DLG and as the Word header text (empty: the database name)';
+    name.setAttribute('aria-label', `Name of column ${index + 1}`);
+    nameCell.append(name);
+  } else {
+    nameCell.append(make('span', kind.value === 'input' ? 'the input\'s name' : '—', 'muted small'));
+  }
+
   const width = make('input');
   width.type = 'number';
   width.min = '0.5';
@@ -2337,9 +2599,9 @@ function layoutColumnRow(column, index) {
   moves.append(layoutButton('◀', 'left', 'Move left', undefined, index === 0),
     layoutButton('▶', 'right', 'Move right', undefined, index === last),
     layoutButton('✕', 'remove', 'Remove this column', undefined, last === 0));
-  const cells = [make('td', String(index + 1), 'le-num'), make('td'), detail, make('td'), moves];
+  const cells = [make('td', String(index + 1), 'le-num'), make('td'), detail, nameCell, make('td'), moves];
   cells[1].append(kind);
-  cells[3].append(width);
+  cells[4].append(width);
   tr.append(...cells);
   return tr;
 }
@@ -2396,18 +2658,19 @@ function layoutColumnsChanged(e) {
   const i = Number(tr.dataset.index);
   const role = e.target.dataset.role;
   const value = e.target.value;
-  const oldLabel = layoutColumnLabel(layoutEditor.draft.columns[i]);
+  const oldLabel = layoutColumnHeading(layoutEditor.draft.columns[i]);
   const relabel = () => relabelLayoutColumn(layoutEditor.draft, i, oldLabel);
   if (role === 'kind') {
     changeLayout((layout) => {
       const old = layout.columns[i];
       const first = Array.isArray(old.source) ? old.source[0] : (old.source || old.input || '');
       const { width } = old;
-      if (value === 'source') layout.columns[i] = { source: first || unusedDatabaseColumn(), width };
+      const named = old.name ? { name: old.name } : {}; // kept between database and combined
+      if (value === 'source') layout.columns[i] = { source: first || unusedDatabaseColumn(), width, ...named };
       else if (value === 'combined') {
         const plain = layoutEditor.database.filter((c) => !c.user_input && c.name !== layoutEditor.idColumn).map((c) => c.name);
         const a = plain.includes(first) ? first : plain[0] || first;
-        layout.columns[i] = { source: [a, plain.find((n) => n !== a) || ''], width };
+        layout.columns[i] = { source: [a, plain.find((n) => n !== a) || ''], width, ...named };
       } else if (value === 'input') layout.columns[i] = { input: old.input || '', width };
       else layout.columns[i] = { blank: true, width };
       relabel();
@@ -2419,6 +2682,15 @@ function layoutColumnsChanged(e) {
   } else if (role === 'input') {
     // Typing: keep the focus (no redraw).
     changeLayout((layout) => { layout.columns[i].input = value.trim(); relabel(); }, false);
+  } else if (role === 'name') {
+    // Keep the field (no redraw of the column list, so the focus stays); the header grid follows.
+    changeLayout((layout) => {
+      const name = value.trim().replace(/\s+/g, ' ');
+      if (name) layout.columns[i].name = name;
+      else delete layout.columns[i].name;
+      relabel();
+    }, false);
+    renderHeaderEditor();
   } else if (role === 'width') {
     const width = Number(value);
     if (e.target.validity.badInput || !(width > 0)) return; // e.g. half typed; the next valid value counts
@@ -2437,7 +2709,7 @@ function layoutColumnsClicked(e) {
     if (['left', 'right', 'remove'].includes(action)) layoutEditor.rect = null; // the selected cells move
     if (action === 'left' || action === 'right') return moveLayoutColumn(layout, i, action === 'left' ? -1 : 1);
     if (action === 'remove') return removeLayoutColumn(layout, i);
-    const oldLabel = layoutColumnLabel(layout.columns[i]);
+    const oldLabel = layoutColumnHeading(layout.columns[i]);
     const parts = layout.columns[i].source;
     if (action === 'part-add') parts.push('');
     else if (action === 'part-remove') parts.splice(part, 1);
@@ -2459,7 +2731,7 @@ async function previewLayout() {
   const mode = { ...collectMode(), layout: layoutEditor.draft };
   let result;
   try {
-    result = await sendJson('/api/modes/layout-preview', 'POST', { mode });
+    result = await sendJson('/api/modes/layout-preview', 'POST', { mode, name: modeEditor.name });
   } catch (err) {
     if (ticket !== layoutEditor.ticket) return;
     el.leError.textContent = err.message;
@@ -2489,7 +2761,7 @@ async function importLayout(file = '', sheet = '') {
   if (layoutEditor.draft && !window.confirm('Replace the current table layout with the one from Excel?')) return;
   el.leError.hidden = true;
   try {
-    const result = await sendJson('/api/modes/import-layout', 'POST', { mode: collectMode(), file, sheet });
+    const result = await sendJson('/api/modes/import-layout', 'POST', { mode: collectMode(), file, sheet, name: modeEditor.name });
     layoutEditor.draft = compactLayout(result.layout);
     layoutEditor.rect = null;
     el.leState.textContent = `Imported from ${result.source} (not saved yet)`;
@@ -2566,7 +2838,7 @@ function closeLayoutEditor(e) {
 function bindLayoutEditorEvents() {
   el.modeLayoutBtn.addEventListener('click', openLayoutEditor);
   el.leColumns.addEventListener('change', layoutColumnsChanged);
-  el.leColumns.addEventListener('input', (e) => { if (['input', 'width'].includes(e.target.dataset.role)) layoutColumnsChanged(e); });
+  el.leColumns.addEventListener('input', (e) => { if (['input', 'width', 'name'].includes(e.target.dataset.role)) layoutColumnsChanged(e); });
   el.leColumns.addEventListener('click', layoutColumnsClicked);
   el.leAdd.addEventListener('click', () => changeLayout((layout) => insertLayoutColumn(
     layout, layout.columns.length, unusedDatabaseColumn() ? { source: unusedDatabaseColumn(), width: 10 } : { blank: true, width: 10 })));
@@ -2629,6 +2901,8 @@ function bindModeEvents() {
   el.modeColumnsBtn.addEventListener('click', readModeColumns);
   el.modeSave.addEventListener('click', () => saveMode(false));
   el.modeSaveAs.addEventListener('click', () => saveMode(true));
+  el.modeMove.addEventListener('click', moveModeIntoFolder);
+  el.modeRename.addEventListener('click', renameMode);
   el.modeClose.addEventListener('click', () => el.modeDialog.close());
 }
 
@@ -2828,6 +3102,15 @@ function bindEvents() {
   el.rows.addEventListener('focusin', (e) => {
     const column = e.target.closest('.cell-input')?.dataset.column;
     if (state.helpColumn && column && column !== state.helpColumn && hasHelp(state.inputOptions[column])) showHelp(column);
+    else if (column) placeHelp(); // keep the cell clear of the open drawer
+  });
+  bindHelpResize();
+  // Esc closes the help, unless something on top of it (a dialog, the filter pop-up) takes the Esc.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || el.helpPanel.hidden || e.defaultPrevented) return;
+    // The filter pop-up has closed itself by now, so look at where the Esc was pressed.
+    if (document.querySelector('dialog[open]') || !el.panel.hidden || el.panel.contains(e.target)) return;
+    showHelp('');
   });
   el.imageDialog.addEventListener('click', () => el.imageDialog.close());
   for (const tab of el.tabs) {
@@ -2850,6 +3133,7 @@ function bindEvents() {
     }
     if (e.target.type !== 'checkbox') return; // text cells are handled by 'input'
     const on = e.target.checked;
+    rememberStep(`${on ? 'select' : 'unselect'} ${tr.dataset.id}`);
     changeSelection(setMany(state.selected, [tr.dataset.id], on));
     if (on) state.userValues = applyDefaults(state.userValues, [tr.dataset.id], state.inputOptions);
     // With "selected only" on, an unchecked row should disappear.
@@ -2862,6 +3146,12 @@ function bindEvents() {
   el.rows.addEventListener('input', (e) => {
     if (!e.target.classList.contains('cell-input')) return;
     const id = e.target.closest('tr').dataset.id;
+    const cell = `${id}\n${e.target.dataset.column}`;
+    // All typing in one cell is one step; each drop-down choice is its own step.
+    if (cell !== state.editingCell || e.target.tagName === 'SELECT') {
+      rememberStep(`edit ${e.target.dataset.column} of ${id}`);
+      state.editingCell = cell;
+    }
     state.userValues = setUserValue(state.userValues, id, e.target.dataset.column, e.target.value);
     setDirty(true);
   });
@@ -2886,6 +3176,14 @@ function bindEvents() {
   el.selectVisible.addEventListener('change', () => {
     const ids = visible().map((i) => i.id);
     const added = ids.filter((id) => !state.selected.has(id));
+    const n = el.selectVisible.checked ? added.length : ids.filter((id) => state.selected.has(id)).length;
+    // A slip here can wipe out a lot of selecting work, so a big change is asked for first.
+    const question = selectAllQuestion(n, el.selectVisible.checked, state.filter);
+    if (question && !window.confirm(question)) {
+      updateSummary(); // puts the box back as it was
+      return;
+    }
+    rememberStep(`${el.selectVisible.checked ? 'select' : 'unselect'} ${n} item${n === 1 ? '' : 's'}`);
     changeSelection(setMany(state.selected, ids, el.selectVisible.checked));
     if (el.selectVisible.checked) state.userValues = applyDefaults(state.userValues, added, state.inputOptions);
     renderRows();
@@ -2895,7 +3193,23 @@ function bindEvents() {
     state.filter.onlySelected = el.onlySelected.checked;
     renderRows();
   });
-  el.clear.addEventListener('click', () => { changeSelection(new Set()); renderRows(); });
+  el.clear.addEventListener('click', () => {
+    rememberStep(`clear the selection (${state.selected.size} items)`);
+    changeSelection(new Set());
+    renderRows();
+  });
+  // Leaving a cell ends its typing step: typing there again later is a new step.
+  el.rows.addEventListener('focusout', (e) => { if (e.target.classList.contains('cell-input')) state.editingCell = ''; });
+  el.undo.addEventListener('click', () => undoRedo(false));
+  el.redo.addEventListener('click', () => undoRedo(true));
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || isTextField(e.target)) return;
+    if (document.querySelector('dialog[open]')) return; // the editors and dialogs are not the item table
+    const key = e.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    e.preventDefault();
+    undoRedo(key === 'y' || e.shiftKey);
+  });
   el.save.addEventListener('click', () => saveSession());
   el.saveTo.addEventListener('click', saveSessionTo);
   el.exportBtn.addEventListener('click', () => exportDocument());
@@ -2937,6 +3251,7 @@ async function loadItems() {
   }
   const { known, unknown } = partitionIds([...state.selected], state.items);
   if (unknown.length) changeSelection(new Set(known));
+  forgetHistory(); // steps could bring back items this database does not have
   state.layoutWarnings = data.warnings || [];
   state.inputOptions = data.input_options || {};
   state.itemsInfo = {

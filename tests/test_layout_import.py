@@ -57,7 +57,7 @@ def test_import_resolves_names_combinations_inputs_and_blanks(tmp_path: Path) ->
     ], ("A1:F1",), {"A": 5, "B": 30})
     _, layout = _applied(db, db)
     spec = spec_from_layout(layout)
-    assert [c.model_dump(exclude={"width"}) for c in spec.columns] == [
+    assert [c.model_dump(exclude={"width", "name"}) for c in spec.columns] == [
         {"source": "ID", "input": "", "blank": False},
         {"source": ["Name", "Volt"], "input": "", "blank": False},
         {"source": None, "input": "Lot", "blank": False},
@@ -95,7 +95,7 @@ def test_api_import_from_the_modes_layout_file(tmp_path: Path) -> None:
     # The result is a valid layout for the mode file.
     saved = client.put("/api/modes/file", json={"name": "Rig", "mode": {**mode, "layout": body["layout"]}})
     assert saved.status_code == 200, saved.text
-    assert json.loads((tmp_path / "modes" / "Rig.json").read_text(encoding="utf-8"))["schema_version"] == 2
+    assert json.loads((tmp_path / "modes" / "Rig" / "mode.json").read_text(encoding="utf-8"))["schema_version"] == 2
 
 
 def test_api_import_from_a_chosen_file_and_sheet(tmp_path: Path) -> None:

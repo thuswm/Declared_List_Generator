@@ -31,10 +31,13 @@ class Column(BaseModel):
         name: Header text from the database (markers removed).
         user_input: True if the user types this column's values per item in the
             tool (header marked with a trailing ``*`` in the database).
+        title: Heading shown in the GUI instead of ``name`` ('' = the name):
+            the readable name a mode's table layout gives the column.
     """
 
     name: str
     user_input: bool = False
+    title: str = ""
 
 
 class Item(BaseModel):

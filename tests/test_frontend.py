@@ -159,7 +159,7 @@ def test_session_pane_shows_where_the_session_is_stored(tmp_path: Path) -> None:
 
 
 def test_help_panel_markup(tmp_path: Path) -> None:
-    """The help panel sits next to the table (in the same area); app.js binds it and the image viewer."""
+    """The help drawer sits in the table area with its resize grip; app.js binds it and the image viewer."""
     client = TestClient(create_app(Config(sessions_dir=tmp_path)))
     html = client.get("/").text
     area = html[html.index('class="table-area"'):]
@@ -167,5 +167,7 @@ def test_help_panel_markup(tmp_path: Path) -> None:
     panel = html[html.index('id="help-panel"'):]
     assert " hidden>" in panel[:panel.index(">") + 1]
     js = client.get("/app.js").text
-    for element in ("help-panel", "help-title", "help-text", "help-images", "help-close", "image-dialog", "image-full"):
+    assert 'id="help-resize"' in panel[:panel.index("</aside>")]
+    for element in ("help-panel", "help-resize", "help-title", "help-text", "help-images", "help-close",
+                    "image-dialog", "image-full"):
         assert f'id="{element}"' in html and f"$('{element}')" in js, element

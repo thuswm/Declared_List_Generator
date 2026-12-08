@@ -132,6 +132,8 @@
         <label class="inline"><input id="only-selected" type="checkbox"> Selected only</label>
         <button id="clear-filters-btn" type="button" disabled>Clear filters</button>
         <button id="clear-btn" type="button">Clear selection</button>
+        <button id="undo-btn" type="button" disabled title="Nothing to undo">↶ Undo</button>
+        <button id="redo-btn" type="button" disabled title="Nothing to redo">↷ Redo</button>
         <span id="count" class="muted" aria-live="polite"></span>
       </div>
       <div class="row export-row">
@@ -146,7 +148,8 @@
         <button id="open-folder-btn" type="button" hidden>Open folder</button>
       </div>
 
-      <!-- The item table, and the help of an input column next to it (stays open while typing). -->
+      <!-- The item table, and the help of an input column: a drawer over the side of the window
+           (stays open while typing; the table scrolls so the cell being filled in is not under it). -->
       <div class="table-area">
         <div class="table-wrap">
           <table>
@@ -163,12 +166,16 @@
           <div id="input-lists" hidden></div>
         </div>
         <aside id="help-panel" class="help-panel" aria-labelledby="help-title" hidden>
-          <div class="help-head">
-            <h3 id="help-title">Help</h3>
-            <button id="help-close" type="button" title="Close the help" aria-label="Close the help">✕</button>
+          <div id="help-resize" class="help-resize" role="separator" aria-orientation="vertical"
+               aria-label="Drag to change the width of the help" title="Drag to change the width"></div>
+          <div class="help-body">
+            <div class="help-head">
+              <h3 id="help-title">Help</h3>
+              <button id="help-close" type="button" title="Close the help (Esc)" aria-label="Close the help">✕</button>
+            </div>
+            <p id="help-text" class="help-text"></p>
+            <div id="help-images" class="help-images"></div>
           </div>
-          <p id="help-text" class="help-text"></p>
-          <div id="help-images" class="help-images"></div>
         </aside>
       </div>
     </section>
@@ -284,9 +291,13 @@
       <label for="mode-pick">Mode</label>
       <select id="mode-pick"></select>
       <span id="mode-file" class="muted small path"></span>
+      <button id="mode-rename-btn" type="button" hidden
+              title="Give the mode another name; sessions saved under the old name still find it">Rename…</button>
+      <button id="mode-move-btn" type="button" hidden
+              title="Old single-file mode: give it its own folder with its help images">Move into own folder</button>
     </div>
-    <p class="muted small">Empty fields use each user's own setting. Relative paths count from the modes folder
-      (<span id="mode-folder"></span>), so the folder can be shared or moved as a whole.</p>
+    <p class="muted small">Empty fields use each user's own setting. Relative paths count from the mode's folder
+      (<span id="mode-folder" class="path"></span>), so the folder can be shared or moved as a whole.</p>
     <div id="mode-fields"></div>
     <div class="row">
       <span class="label-like">Table layout</span>
@@ -300,7 +311,7 @@
     </div>
     <div class="layout-wrap mode-inputs-wrap">
       <table class="mode-inputs">
-        <thead><tr><th>Column</th><th>Options (one per line)</th><th>Only these</th><th>Default</th><th>Help <span class="muted small">shown next to the table (ⓘ); values are not checked</span></th></tr></thead>
+        <thead><tr><th>Column</th><th>Options (one per line)</th><th>Only these</th><th>Default</th><th>Help <span class="muted small">shown in a drawer beside the table (ⓘ); values are not checked</span></th></tr></thead>
         <tbody id="mode-inputs"></tbody>
       </table>
       <p id="mode-inputs-empty" class="muted small library-empty">No input columns. Click <em>Read input columns</em>.</p>
@@ -330,7 +341,7 @@
       <h3>Columns <span class="muted small">left to right in Word · combined = several database columns in one cell, one per line</span></h3>
       <div class="layout-wrap le-columns-wrap">
         <table class="le-columns">
-          <thead><tr><th>#</th><th>Source</th><th>Database column(s) / name</th><th>Width</th><th>Move / remove</th></tr></thead>
+          <thead><tr><th>#</th><th>Source</th><th>Database column(s)</th><th>Name <span class="muted small">heading in DLG, Word header text</span></th><th>Width</th><th>Move / remove</th></tr></thead>
           <tbody id="le-columns"></tbody>
         </table>
       </div>

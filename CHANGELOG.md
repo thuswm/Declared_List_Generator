@@ -2,6 +2,17 @@
 
 Format: one entry per release, newest first. Versioning: [SemVer](https://semver.org/).
 
+## [0.13.0] – 2026-12-08
+Safer selecting, help in a drawer, readable column names and modes in their own folders (from the user's 0.12.0 feedback). Checked here in a headless Firefox; not yet tried on Windows.
+- **Undo / redo** in the item table: buttons next to *Clear selection* and Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) outside text boxes, for selecting, unselecting, *Clear selection* and typed values (one step per cell), up to 100 steps.
+- **The select-all box asks** before selecting or unselecting more than 5 rows, naming the active filter.
+- **Help in a drawer:** the help of an input column slides in over the right side of the window instead of taking width from the table. The table scrolls so the cell you fill in stays visible; for the last columns the drawer opens on the left. Its width can be dragged and is remembered; Esc closes it.
+- **Readable column names:** the table layout editor has separate *Database column(s)* and **Name** columns. The name is DLG's heading for the column (combined parts: *Name (part)*) and the default Word header text; stored as `name` in the mode's layout, left out when empty.
+- **Each mode in its own folder:** `modes/<Name>/mode.json` with help images in `<Name>/help/`; relative paths count from the mode's folder. Old single-file modes still work; **Move into own folder** converts one. *Save as…* gives the copy its own folder and images; *Add image…* copies an image from elsewhere into the mode's `help/` (asks first). The example mode is now `modes/Example/mode.json`. **DLG 0.12.0 and older do not see modes in folders.**
+- **Rename a mode** (*Rename…* in the mode editor): the old name is kept in `former_names`, so sessions and settings that use it still find the mode.
+- Fix: at about 1000 px the page could get wider than the window; now only the table scrolls sideways.
+- Mode format version unchanged (2; new fields are left out when unused and ignored by older DLGs). Session files unchanged (`schema_version` 3).
+
 ## [0.12.0] – 2026-12-03
 Help for input columns (from the user's 0.10.0 notes, simplified on 2026-12-03: help instead of a code builder). Checked here in a headless Firefox; not yet tried on Windows.
 - **Help text and images per input column:** in the mode editor's new *Help* column, a mode can give an input column a help text and images, e.g. a table of the codes that go into it. *Add image…* lists image files (.png, .jpg, .gif, .svg, .webp) and stores an image inside the modes folder relative to it, so the help travels with a shared modes folder.
