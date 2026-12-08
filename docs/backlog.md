@@ -3,7 +3,7 @@
 Source of truth for ideas not in the current release plan. The user keeps a private `my_notes.md`; its decisions are copied here.
 
 ## Scheduled
-- **Release 0.13.0** (proposed 2026-12-04, from the user's 0.12.0 feedback): undo/redo in the item table; select-all asks first; help as a drawer sliding in from the right over the table; readable column names in the table editor (DLG heading + Word header default); each mode in its own folder (mode file + help images); rename a mode. See `PLAN.md`.
+- Nothing scheduled. **0.13.0** released 2026-12-08 (undo/redo, select-all asks, help drawer, readable column names, modes in folders, renaming modes); its Windows checks are in `PLAN.md`.
 
 ## Future ideas
 - **Code builder / value checks for coded input columns** (from the 0.10.0 notes): some columns hold codes built from several parts (e.g. one letter per category, optional extra letters, a number or a pair such as `3/5`, two sets for boundary cases). The user decided on 2026-12-03 that a builder with checks would make DLG too specific and complex for now; 0.12.0 adds help text and images instead. In the real table these parts are **separate columns** (so each column holds one simple code); class numbers are open-ended; a reference number (e.g. an RFA) goes in the same cell as its code.

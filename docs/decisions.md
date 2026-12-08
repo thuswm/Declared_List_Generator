@@ -3,6 +3,9 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-08 – Release 0.13.0
+- Released as a pre-release like the earlier ones; the 0.13.0 checks are in `PLAN.md`. The older (passed) check lists were already removed on 2026-12-04.
+
 ## 2026-12-08 – Rename a mode (0.13.0 step 6)
 - *Rename…* in the mode editor (saved modes only) → `POST /api/modes/rename` → `rename_mode`: renames the mode's **folder** (or the old single file `<Name>.json`, which stays a single file) with `os.rename`, then adds the old name to **`former_names`** in the mode file (newest last; the new name is removed from it, so renaming back and forth stays tidy). Refused: a name that is not allowed, the same name, a taken name (a folder **or** a `<Name>.json`), a missing or unreadable mode. A case-only change is allowed (`os.path.samefile`, as Windows finds the mode itself under the new spelling).
 - `former_names` is left out of the file when empty (older DLGs ignore it anyway). The editor does not show it, so `PUT /api/modes/file` **keeps** the file's former names when a mode is saved under its own name; *Save as…* starts with none (a copy must not claim the old names).
