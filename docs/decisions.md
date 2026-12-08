@@ -3,6 +3,15 @@
 Architecture decision log, newest first. Full per-phase history of release 0.1.0:
 [archive/release-0.1.0-plan.md](archive/release-0.1.0-plan.md).
 
+## 2026-12-08 – Help slides in from the right (0.13.0 step 3)
+- The help `<aside>` is now a **drawer** (`position: fixed`, full window height, z-index 9: under the filter pop-up, 10; dialogs are in the top layer anyway). It slides in (CSS animation when it is shown, none with *reduced motion*); the table keeps its full width.
+- **Placement** (`helpPlacement` in `logic.js`, tested): the cell being filled in – or, after a click on ⓘ, the header of the help's column – must lie between two edges. Right side first: the table scrolls sideways so the cell ends 8 px before the drawer. If the table cannot scroll that far (last columns), the drawer goes **left** and the cell must start after it (scrolling right if needed). A window too narrow for either: right side, table scrolled as far as it goes. It is worked out again on every focus of an input cell, on resize of the window and after dragging the width.
+- Gotcha: browsers measure in fractions of a pixel but scroll in whole ones; without 1 px tolerance the last column at full scroll was "0.4 px too far right" and the drawer covered it.
+- **Width:** dragged at the drawer's inner edge (`#help-resize`, pointer capture), kept between 240 px and 80 % of the window (`clampHelpWidth`), stored in `localStorage` `dlg.helpWidth` (default min(416 px, 40 % of the window)).
+- **Esc** closes the drawer, except when a dialog is open or the Esc was pressed in the filter pop-up (it closes only the pop-up). ✕ and ⓘ close it as before; it still follows the focused column.
+- Found while testing (old, since 0.12.0 or earlier): at about 1000 px the page was wider than the window (toolbar/table widened the `main` grid). `main` now has `grid-template-columns: minmax(0, 1fr)`, so the table scrolls inside its box.
+- Checked in headless Firefox (scratch config, Example mode) at 800, 1000 and 1600 px and with a forced-wide table: Example's input columns are the last two, so the drawer opens on the left there; with a wide table and a 250 px drawer, *Serial number* → right side with the table scrolled (cell ends at 1342, drawer from 1350), *Checked by* → left, back → right. In every case the focused cell was fully visible. Drag 200 px → width stored and used after reload; Esc in the filter pop-up leaves the help open; Esc in a cell closes it (typed value kept); ✕ closes it.
+
 ## 2026-12-04 – Select-all asks first (0.13.0 step 2)
 - The header tick box asks (`window.confirm`) when it would select or unselect **more than 5** rows (`SELECT_ALL_ASK_ABOVE`); the count is the rows that actually change, not the rows shown. With an active filter the question names it: `Select 11 items shown with search "DL"?` (search, column filters, *Selected only*). Text from `selectAllQuestion` in `logic.js` (tested).
 - *Cancel* changes nothing: `updateSummary()` puts the box back to its real state. *OK* is one undo step (step 1).

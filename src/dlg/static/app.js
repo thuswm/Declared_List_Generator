@@ -9,6 +9,7 @@ import {
   formatDateTime, headerRows, headerState, idColumnChoices, widthPercent, layoutScaleText, layoutWarningText,
   reviewRowsShown, reviewSummary, matchesQuery, partitionIds, sessionLabel, setMany, setUserValue,
   sortSessions, suggestFileName, withUserValues, modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
+  clampHelpWidth, helpPlacement,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow, removeHeaderRow,
   setRowHeight, emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion,
@@ -95,7 +96,8 @@ const el = {
   slDoc: $('sl-doc'), modeNone: $('mode-none'),
   modeNewBtn: $('mode-new-btn'), setupBtn: $('setup-btn'), setupDialog: $('setup-dialog'), setupClose: $('setup-close'),
   sessionPath: $('session-path'), helpPanel: $('help-panel'), helpTitle: $('help-title'), helpText: $('help-text'),
-  helpImages: $('help-images'), helpClose: $('help-close'), imageDialog: $('image-dialog'), imageFull: $('image-full'),
+  helpImages: $('help-images'), helpClose: $('help-close'), helpResize: $('help-resize'),
+  tableWrap: document.querySelector('.table-area > .table-wrap'), imageDialog: $('image-dialog'), imageFull: $('image-full'),
   inUse: $('in-use'), inUseRows: $('in-use-rows'),
   modeBox: $('mode-box'), modeSelect: $('mode-select'), modeEditBtn: $('mode-edit-btn'), modeNote: $('mode-note'),
   modesDir: $('modes-dir'), modesBrowse: $('modes-browse'), setupSave: $('setup-save'),
@@ -485,7 +487,7 @@ function renderHeader() {
 }
 
 /**
- * Show the help of an input column in the panel next to the table, or close it.
+ * Show the help of an input column in the drawer over the side of the window, or close it.
  * @param {string} column The input column ('' closes the panel).
  */
 function showHelp(column) {
@@ -516,6 +518,80 @@ function showHelp(column) {
   }));
   el.helpPanel.hidden = false;
   markHelpButtons();
+  placeHelp();
+}
+
+/** localStorage key of the help drawer's width in pixels (dragged by the user). */
+const HELP_WIDTH_KEY = 'dlg.helpWidth';
+
+/** The help drawer's width as stored last time (the default if none or storage is off). */
+function storedHelpWidth() {
+  try {
+    return clampHelpWidth(Number.parseFloat(localStorage.getItem(HELP_WIDTH_KEY) ?? ''), window.innerWidth);
+  } catch {
+    return clampHelpWidth(null, window.innerWidth);
+  }
+}
+
+/**
+ * Size the open help drawer and choose its side, scrolling the table sideways so the cell being
+ * filled in (or, without one, the header of the help's column) is not under the drawer.
+ * @param {number} [width] Drawer width in pixels (default: the stored width).
+ */
+function placeHelp(width = storedHelpWidth()) {
+  if (el.helpPanel.hidden) return;
+  const drawerWidth = clampHelpWidth(width, window.innerWidth);
+  el.helpPanel.style.setProperty('--help-width', `${drawerWidth}px`);
+  const active = document.activeElement;
+  const cell = (el.rows.contains(active) && active.classList.contains('cell-input'))
+    ? active.closest('td')
+    : el.headRow.querySelector(`.help-btn[data-help="${CSS.escape(state.helpColumn)}"]`)?.closest('th');
+  if (!cell) return;
+  const wrap = el.tableWrap;
+  const box = cell.getBoundingClientRect();
+  const area = wrap.getBoundingClientRect();
+  const place = helpPlacement({
+    // clientLeft/clientWidth: the visible area inside the border, without a vertical scrollbar.
+    cellLeft: box.left, cellRight: box.right, areaLeft: area.left + wrap.clientLeft,
+    areaRight: area.left + wrap.clientLeft + wrap.clientWidth,
+    viewWidth: document.documentElement.clientWidth, drawerWidth,
+    scrollLeft: wrap.scrollLeft, maxScroll: wrap.scrollWidth - wrap.clientWidth,
+  });
+  el.helpPanel.classList.toggle('left', place.side === 'left');
+  wrap.scrollLeft = place.scrollLeft;
+}
+
+/** Let the user drag the drawer's inner edge to change its width; the width is remembered. */
+function bindHelpResize() {
+  let dragging = false;
+  const widthAt = (x) => clampHelpWidth(
+    el.helpPanel.classList.contains('left') ? x : window.innerWidth - x, window.innerWidth);
+  el.helpResize.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    el.helpResize.setPointerCapture(e.pointerId);
+    el.helpResize.classList.add('dragging');
+    e.preventDefault(); // no text selection while dragging
+  });
+  el.helpResize.addEventListener('pointermove', (e) => {
+    // Only the width while dragging: the side and the table are settled when the drag ends.
+    if (dragging) el.helpPanel.style.setProperty('--help-width', `${widthAt(e.clientX)}px`);
+  });
+  const end = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    el.helpResize.classList.remove('dragging');
+    const width = widthAt(e.clientX);
+    try {
+      localStorage.setItem(HELP_WIDTH_KEY, String(width));
+    } catch {
+      // Storage can be off (private mode); the width then just isn't remembered.
+    }
+    placeHelp(width);
+  };
+  el.helpResize.addEventListener('pointerup', end);
+  el.helpResize.addEventListener('pointercancel', end);
+  window.addEventListener('resize', () => placeHelp());
 }
 
 /** Mark the ⓘ of the column whose help is open. */
@@ -2903,6 +2979,15 @@ function bindEvents() {
   el.rows.addEventListener('focusin', (e) => {
     const column = e.target.closest('.cell-input')?.dataset.column;
     if (state.helpColumn && column && column !== state.helpColumn && hasHelp(state.inputOptions[column])) showHelp(column);
+    else if (column) placeHelp(); // keep the cell clear of the open drawer
+  });
+  bindHelpResize();
+  // Esc closes the help, unless something on top of it (a dialog, the filter pop-up) takes the Esc.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || el.helpPanel.hidden || e.defaultPrevented) return;
+    // The filter pop-up has closed itself by now, so look at where the Esc was pressed.
+    if (document.querySelector('dialog[open]') || !el.panel.hidden || el.panel.contains(e.target)) return;
+    showHelp('');
   });
   el.imageDialog.addEventListener('click', () => el.imageDialog.close());
   for (const tab of el.tabs) {

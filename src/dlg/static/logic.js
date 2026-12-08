@@ -873,3 +873,46 @@ export function selectAllQuestion(n, on, filter) {
   const shown = parts.length ? ` shown with ${parts.join(' and ')}` : '';
   return `${on ? 'Select' : 'Unselect'} ${n} items${shown}?`;
 }
+
+/** Narrowest and default width of the help drawer, in CSS pixels. */
+export const HELP_MIN_WIDTH = 240;
+export const HELP_DEFAULT_WIDTH = 416;
+
+/**
+ * Keep a help drawer width usable on the current screen.
+ * @param {number|null|undefined} width Wanted width in pixels (not a number = the default).
+ * @param {number} viewWidth Width of the window.
+ * @returns {number} Width between HELP_MIN_WIDTH and 80 % of the window (never below the minimum).
+ */
+export function clampHelpWidth(width, viewWidth) {
+  const wanted = Number.isFinite(width) ? width : Math.min(HELP_DEFAULT_WIDTH, viewWidth * 0.4);
+  return Math.round(Math.max(HELP_MIN_WIDTH, Math.min(wanted, viewWidth * 0.8)));
+}
+
+/**
+ * Where the help drawer goes, and how far the table scrolls sideways, so the cell being
+ * filled in stays visible. The drawer prefers the right side and the table scrolls left to make
+ * room; when the table cannot scroll far enough (last columns), the drawer opens on the left.
+ * All positions are window pixels (as from getBoundingClientRect).
+ * @param {{cellLeft: number, cellRight: number, areaLeft: number, areaRight: number, viewWidth: number,
+ *   drawerWidth: number, scrollLeft: number, maxScroll: number, margin?: number}} p The cell, the
+ *   edges of the table's visible area, the window width, the drawer width and the table's
+ *   current and largest sideways scroll.
+ * @returns {{side: 'right'|'left', scrollLeft: number}} Drawer side and the table's new scroll.
+ */
+export function helpPlacement({
+  cellLeft, cellRight, areaLeft, areaRight, viewWidth, drawerWidth, scrollLeft, maxScroll, margin = 8,
+}) {
+  // Scroll needed to bring the cell between two edges; a cell wider than the gap shows its left part.
+  // Browsers measure in fractions of a pixel but scroll in whole ones: allow 1 px either way.
+  const fit = (lo, hi) => {
+    const to = scrollLeft + Math.min(Math.max(0, cellRight - hi), cellLeft - lo);
+    return { to: Math.min(Math.max(to, 0), maxScroll), ok: to >= -1 && to <= maxScroll + 1 };
+  };
+  const right = fit(areaLeft, Math.min(areaRight, viewWidth - drawerWidth - margin));
+  if (right.ok) return { side: 'right', scrollLeft: right.to };
+  const left = fit(Math.max(areaLeft, drawerWidth + margin), areaRight);
+  if (left.ok) return { side: 'left', scrollLeft: left.to };
+  // A window too narrow for both: keep the drawer right and show as much of the cell as possible.
+  return { side: 'right', scrollLeft: right.to };
+}

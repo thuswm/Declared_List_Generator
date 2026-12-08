@@ -148,7 +148,8 @@
         <button id="open-folder-btn" type="button" hidden>Open folder</button>
       </div>
 
-      <!-- The item table, and the help of an input column next to it (stays open while typing). -->
+      <!-- The item table, and the help of an input column: a drawer over the side of the window
+           (stays open while typing; the table scrolls so the cell being filled in is not under it). -->
       <div class="table-area">
         <div class="table-wrap">
           <table>
@@ -165,12 +166,16 @@
           <div id="input-lists" hidden></div>
         </div>
         <aside id="help-panel" class="help-panel" aria-labelledby="help-title" hidden>
-          <div class="help-head">
-            <h3 id="help-title">Help</h3>
-            <button id="help-close" type="button" title="Close the help" aria-label="Close the help">✕</button>
+          <div id="help-resize" class="help-resize" role="separator" aria-orientation="vertical"
+               aria-label="Drag to change the width of the help" title="Drag to change the width"></div>
+          <div class="help-body">
+            <div class="help-head">
+              <h3 id="help-title">Help</h3>
+              <button id="help-close" type="button" title="Close the help (Esc)" aria-label="Close the help">✕</button>
+            </div>
+            <p id="help-text" class="help-text"></p>
+            <div id="help-images" class="help-images"></div>
           </div>
-          <p id="help-text" class="help-text"></p>
-          <div id="help-images" class="help-images"></div>
         </aside>
       </div>
     </section>
@@ -302,7 +307,7 @@
     </div>
     <div class="layout-wrap mode-inputs-wrap">
       <table class="mode-inputs">
-        <thead><tr><th>Column</th><th>Options (one per line)</th><th>Only these</th><th>Default</th><th>Help <span class="muted small">shown next to the table (ⓘ); values are not checked</span></th></tr></thead>
+        <thead><tr><th>Column</th><th>Options (one per line)</th><th>Only these</th><th>Default</th><th>Help <span class="muted small">shown in a drawer beside the table (ⓘ); values are not checked</span></th></tr></thead>
         <tbody id="mode-inputs"></tbody>
       </table>
       <p id="mode-inputs-empty" class="muted small library-empty">No input columns. Click <em>Read input columns</em>.</p>

@@ -5,7 +5,7 @@ import {
   chooseFilter, currentLabel, idColumnChoices, widthPercent, layoutScaleText, reviewSummary, reviewRowsShown, emptyInputsText, errorMessage, formatDateTime, headerRows, filterItems, filterValues, headerState, matchesQuery, partitionIds,
   filterSessions, layoutWarningText, sessionLabel, setMany, setUserValue, sortSessions, suggestFileName, withUserValues,
   modeNotice, parseOptions, applyDefaults, offList, hasHelp, helpImageUrl, relativeTo,
-  emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion,
+  emptyHistory, recordStep, undoStep, redoStep, selectAllQuestion, clampHelpWidth, helpPlacement, HELP_MIN_WIDTH,
   layoutColumnLabel, layoutHeaderRows, insertLayoutColumn, removeLayoutColumn, moveLayoutColumn, relabelLayoutColumn,
   explicitHeader, headerOwners, selectionRect, cellsIn, mergeCells, splitCells, setCellProps, insertHeaderRow,
   removeHeaderRow, setRowHeight,
@@ -502,4 +502,39 @@ test('select-all question: only above 5 rows, names the filter', () => {
   const f = { search: ' pump ', onlySelected: true, columns: { Category: new Set(['A']), Supplier: new Set() } };
   assert.equal(selectAllQuestion(7, false, f),
     'Unselect 7 items shown with search "pump" and filter on Category, Supplier and selected only?');
+});
+
+test('clampHelpWidth keeps the drawer between the minimum and 80 % of the window', () => {
+  assert.equal(clampHelpWidth(null, 1600), 416);
+  assert.equal(clampHelpWidth(undefined, 800), 320); // default: 40 % of a small window
+  assert.equal(clampHelpWidth(100, 1600), HELP_MIN_WIDTH);
+  assert.equal(clampHelpWidth(1500, 1000), 800);
+  assert.equal(clampHelpWidth(500, 200), HELP_MIN_WIDTH); // never below the minimum
+  assert.equal(clampHelpWidth(Number.NaN, 1600), 416);
+});
+
+test('helpPlacement keeps the cell left of the drawer, or opens it on the left', () => {
+  const base = { areaLeft: 20, areaRight: 990, viewWidth: 1000, drawerWidth: 300, scrollLeft: 0, maxScroll: 500 };
+  // Already left of the drawer: nothing moves.
+  assert.deepEqual(helpPlacement({ ...base, cellLeft: 100, cellRight: 300 }), { side: 'right', scrollLeft: 0 });
+  // Under the drawer: the table scrolls so the cell ends 8 px before it (692).
+  assert.deepEqual(helpPlacement({ ...base, cellLeft: 600, cellRight: 800 }), { side: 'right', scrollLeft: 108 });
+  // Wider than the free space: its left edge stays at the table's edge.
+  assert.deepEqual(helpPlacement({ ...base, cellLeft: 300, cellRight: 1000 }), { side: 'right', scrollLeft: 280 });
+  // Last column, cannot scroll far enough: drawer on the left, nothing scrolls.
+  assert.deepEqual(helpPlacement({ ...base, maxScroll: 50, cellLeft: 750, cellRight: 950 }), { side: 'left', scrollLeft: 0 });
+  // On the left, a cell under the drawer scrolls back right when it can.
+  assert.deepEqual(helpPlacement({ ...base, scrollLeft: 400, maxScroll: 450, cellLeft: 250, cellRight: 990 }),
+    { side: 'left', scrollLeft: 342 });
+  // Too narrow for either: drawer right, table scrolled as far as it goes.
+  assert.deepEqual(helpPlacement({ ...base, viewWidth: 400, areaRight: 390, maxScroll: 10, cellLeft: 200, cellRight: 390 }),
+    { side: 'right', scrollLeft: 10 });
+  // On the left, a cell past the table's right edge scrolls into view.
+  assert.deepEqual(helpPlacement({ ...base, areaLeft: 21, areaRight: 788, viewWidth: 800, drawerWidth: 320, maxScroll: 264,
+    cellLeft: 617, cellRight: 822 }), { side: 'left', scrollLeft: 34 });
+  // Last column at full scroll, a fraction of a pixel past the edge: still fits on the left.
+  assert.deepEqual(helpPlacement({ ...base, areaLeft: 37, areaRight: 761.6, viewWidth: 800, drawerWidth: 320, scrollLeft: 264.3,
+    maxScroll: 264, cellLeft: 557.2, cellRight: 762 }), { side: 'left', scrollLeft: 264 });
+  // A cell scrolled out on the left comes back (drawer right).
+  assert.deepEqual(helpPlacement({ ...base, scrollLeft: 200, cellLeft: -50, cellRight: 100 }), { side: 'right', scrollLeft: 130 });
 });
